@@ -19,7 +19,7 @@ from .errors import ServiceError
 from .mcp_server import create_mcp
 
 
-SCHEMA_HEAD = "0005_scoring_rules"
+SCHEMA_HEAD = "0007_blind_archives"
 logger = logging.getLogger("uvicorn.error")
 STATUS = {
     "UNAUTHORIZED": 401, "FORBIDDEN": 403, "NOT_FOUND": 404, "VALIDATION_ERROR": 422,

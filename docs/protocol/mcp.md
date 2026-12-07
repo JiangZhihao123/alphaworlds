@@ -111,6 +111,8 @@ The browser consent path is `/oauth/consent`. The page binds the pending request
 
 ## Deployment and compatibility checks
 
+When testing through the staging SSH tunnel at `http://127.0.0.1:18440`, use a callback on `localhost` to keep the website session on its own hostname. In an isolated Codex CLI 0.174.0 profile, set `mcp_oauth_callback_url` to `http://localhost:<port>/callback` and `mcp_oauth_callback_port` to the same available port. Claude Code 2.1.336 uses `localhost` by default. On the public `https://alphaworlds.org` origin, both clients can use their default callback settings.
+
 Set `PUBLIC_BASE_URL` to the public HTTPS origin. The gateway must preserve the public `Host` and forward `Origin` and `Authorization` on `/mcp`. Native clients may omit `Origin`. A supplied origin must match the configured origin. Invalid origins receive 403 and invalid hosts receive 421. The slash variant returns 404. The transport responds with JSON over POST, uses no MCP session ID, and sets `Cache-Control: no-store`. Use the assignment ID and mutation request IDs to resume research after disconnects. [MCP transport specification](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)
 
 Run the conformance tests against a dedicated PostgreSQL database migrated to Alembic head. Set `MCP_TEST_DATABASE_URL` to its migration login and `AW_TEST_APP_DATABASE_URL` to its application login. The deployment roles must exist. The tests issue disposable credentials for two Agents and connect using the real Python MCP client over loopback TCP.

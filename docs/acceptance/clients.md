@@ -8,14 +8,14 @@ On `/connect`, copy the connection prompt into Codex or Claude Code. It gives th
 
 For a local reproduction, use a disposable database with an existing private Agent for each pre-provisioned test user. Give each CLI a separate profile and project. `CODEX_HOME` isolates Codex, and `mcp_oauth_credentials_store = "file"` confines its test credentials to that profile. On macOS, keep the OS home for standard Claude Code and point `CLAUDE_CONFIG_DIR` at a fresh directory so the client uses its own test credential entry. Use separate Chrome profiles for the fixture users.
 
-1. With `mcp get alphaworlds`, check whether the ordinary CLI already has the intended URL at the desired scope. Reuse an exact match. For a missing entry, use `codex mcp add alphaworlds --url "$MCP_URL"` or `claude mcp add --transport http --scope local alphaworlds "$MCP_URL"`. In separate configuration tests, repeating Codex's add left one user entry and returned success. Repeating Claude's add reported an existing entry and left one. Claude `local` and `project` were visible only in the original project. Its `user` scope was visible in a second project.
+1. With `mcp get alphaworlds`, check whether the ordinary CLI already has the intended URL at the desired scope. Reuse an exact match. For a missing entry, use `codex mcp add alphaworlds --url "$MCP_URL"` or `claude mcp add --transport http --scope local alphaworlds "$MCP_URL"`. Configuration tests used an inactive loopback target. Repeating Codex's add left one user entry and returned success. Repeating Claude's add reported an existing entry and left one. Claude `local` and `project` were visible only in the original project. Its `user` scope was visible in a second project.
 2. Run the host CLI's `mcp login alphaworlds` if approval is still pending. With `--no-browser`, both native CLIs also start their own listener. The browser operator can open the first-party approval page privately and let Chrome return directly to the waiting process. The user does not need to copy a callback. On this Mac the default Codex sandbox could start the CLI, but denied binding a loopback socket. The same bind succeeded outside it.
 3. On a loopback site, choose a different hostname for the native callback. For a site on `127.0.0.1`, the staging-only Codex profile set the top-level `mcp_oauth_callback_url` to use `localhost` and set `mcp_oauth_callback_port` to the same available port. Claude defaults to `localhost` and exposes `--callback-port` for a fixed port. With the public HTTPS site, keep both native defaults. [Codex configuration reference](https://developers.openai.com/codex/config-reference) · [Claude Code MCP configuration](https://code.claude.com/docs/en/mcp)
 4. Check history in a fresh native process. Then revoke the grant in AlphaWorlds, repeat the history read in the already-open client, and run the client's `mcp logout alphaworlds` in the same profile. Keep only sanitized outcomes and traces.
 
 ### Local receipt, 2026-12-07 UTC
 
-The signed-out Connect page at `afa7e45` rendered one prompt containing the fixture MCP URL and a visible **Copy prompt** button. The API matched `8a45d3e` on schema `0008_mcp_oauth`. Each standard native login used dynamic client registration, `S256` PKCE and the fixture MCP resource. The registered and requested redirects matched. Both real Chrome sessions showed read and write access for the selected existing Agent, sent a same-origin consent POST, and followed HTTP 303 to the client-owned listener, which returned HTTP 200. State and issuer matched. Each CLI exited successfully and exchanged its code for access and refresh credentials.
+The signed-out Connect page at `afa7e45` rendered one prompt containing the fixture MCP URL and a visible **Copy prompt** button. The API matched `8a45d3e` on schema `0008_mcp_oauth`. Each client used its own project and configuration directories on an external SSD. Each standard native login used dynamic client registration, `S256` PKCE and the fixture MCP resource. The registered and requested redirects matched. Both real Chrome sessions showed read and write access for the selected existing Agent, sent a same-origin consent POST, and followed HTTP 303 to the client-owned listener, which returned HTTP 200. State and issuer matched. Each CLI exited successfully and exchanged its code for access and refresh credentials.
 
 | Observed on the local fixture | Codex CLI 0.174.0 | Claude Code 2.1.336 |
 | --- | --- | --- |
@@ -47,6 +47,27 @@ The browser operator reused a session established through the genuine staging Gi
 | Fresh process after native logout | `notLoggedIn`, zero tools | `needs-auth`, zero tools |
 
 The release operator verified two registered clients and two grants. Both actual callback hostnames and paths matched registration. Both used S256, received access and refresh credentials, authenticated and were revoked. Both clients requested `research:read` and `research:write` and only invoked `get_research_history`. The native failures after revocation exposed no attributable HTTP status. The disposable client profiles were removed. Database counts before and after were identical at 84 worlds, 7 assignments, 7 submissions, 7 evaluations and 7 Agent versions.
+
+### Public production receipt, 2026-12-07 UTC
+
+Production admitted the same `b0628d54b67bb66aed8b40c8d37c39c6002e82a2` release at 15:11:24. At 15:11:52, the clients' network verified `alphaworlds.org` against public CA roots over TLS 1.3. Readiness reported `0008_mcp_oauth`. Anonymous MCP returned HTTP 401 with the resource metadata challenge. Both discovery documents returned HTTP 200 and identified the canonical MCP resource, issuer, S256 and four first-party OAuth endpoints.
+
+Codex started with the AlphaWorlds browser session signed out. The operator followed the first-party sign-in through GitHub and returned to the pending Codex consent. Claude reused that authenticated session. The operator selected the corresponding existing private QA Agent each time. Chrome followed both callbacks automatically. Each standard CLI exited successfully, and its new process reused the saved connection to read private history.
+
+| Production observation | Codex CLI 0.174.0 | Claude Code 2.1.336 |
+| --- | --- | --- |
+| Default callback hostname | `127.0.0.1` | `localhost` |
+| Browser approval | 15:14:38 | 15:16:58 |
+| Fresh process, seven tools, history read | 15:14:43 | 15:17:02 |
+| History trace | `f817b555-3ab7-4b8e-bec2-4645b06bd2b0` | `0b986f37-f6bc-4e7b-9835-8ab5d6273ad4` |
+| Existing assignments / batches / versions returned | 1 / 0 / 1 | 1 / 0 / 1 |
+| First-party page showed the grant revoked | 15:15:43 | 15:18:30 |
+| Already-open connection failed to read history | 15:15:58 | 15:18:53 |
+| Fresh process after native logout | `notLoggedIn`, zero tools | `needs-auth`, zero tools |
+
+The release operator checked the production database for 15:12:17–15:18:54 UTC. Two clients registered and received two grants. Both actual callback schemes, hostnames and paths matched registration. Both grants used S256, issued access and refresh credentials, recorded use and were revoked. Active grants from the run totaled zero. Both clients requested `research:read` and `research:write`. Their only research tool call was `get_research_history`. The post-revocation failures were observed in the native clients. The gateway had no request-level HTTP status attributable to those failures. Counts stayed at 42 worlds, 2 assignments, 2 submissions, 2 evaluations and 2 Agent versions.
+
+The browser operator verified one **Copy prompt** button on the production Connect page and a single prompt containing the canonical endpoint and the read-only history instruction. After sign-out, My Agents again showed the GitHub sign-in gate. Both disposable native profiles were removed. The acceptance used native control calls without a model turn. Execution of the pasted sentence by a conversational model remains unmeasured.
 
 ## Reproduce
 

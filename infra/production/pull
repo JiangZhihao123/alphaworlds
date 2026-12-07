@@ -1,0 +1,73 @@
+#!/bin/bash
+# Operator Mac. The remote key grants forced read-only rsync of ciphertext only.
+set -euo pipefail
+umask 077
+vault=${AW_RECOVERY_VAULT:-"$HOME/.local/share/alphaworlds-production"}
+here=$(cd -- "$(dirname -- "$0")" && pwd)
+[[ -s "$vault/pull-key" && -d "$vault/recovery-key" ]]
+exec 9>"$vault/.pull.lock"
+python3 -c 'import fcntl; fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)'
+install -d -m 0700 "$vault/checkpoints" "$vault/journal"
+find "$vault" -mindepth 1 -maxdepth 1 -type d -name '.fetch.????????' -exec rm -rf -- {} +
+tmp=$(mktemp -d "$vault/.fetch.XXXXXXXX")
+transport=$(mktemp -d /tmp/aw-prod-rsync.XXXXXXXX)
+finish() {
+    rc=$?
+    rm -rf -- "$tmp" "$transport"
+    echo "$(date -u +%FT%TZ) exit=$rc" > "$vault/pull-status"
+    if (( rc )); then logger -t alphaworlds-production-backup "Off-host retrieval failed; exit=$rc"; fi
+}
+trap finish EXIT
+# Do not interpolate paths into rsync's command parser. SSH reads the selected identity from the environment.
+export AW_PULL_SSH_CONFIG=${AW_PULL_SSH_CONFIG:-"$vault/transport.conf"}
+export AW_PULL_KEY="$vault/pull-key"
+cat > "$transport/ssh" <<'SH'
+#!/bin/bash
+# macOS openrsync emits --dirs; Ubuntu rrsync accepts the equivalent short -d.
+args=()
+for arg; do
+    [[ $arg != --dirs ]] || arg=-d
+    args+=("$arg")
+done
+exec /usr/bin/ssh -T -F "$AW_PULL_SSH_CONFIG" -oIdentityAgent=none -oBatchMode=yes -oConnectTimeout=15 -oServerAliveInterval=15 -oServerAliveCountMax=3 -oIdentitiesOnly=yes -oStrictHostKeyChecking=yes -i "$AW_PULL_KEY" "${args[@]}"
+SH
+chmod 0700 "$transport/ssh"
+export RSYNC_RSH="$transport/ssh"
+origin=noah@${AW_BACKUP_SSH_HOST:-us-2}
+# A failing or empty source must never erase the independent recovery copy.
+python3 "$here/snapshot.py" expire "$vault/checkpoints"
+mkdir -m 0700 "$tmp/journal"
+rsync -rt --link-dest="$vault/journal" "$origin:/journal/" "$tmp/journal/"
+[[ $(gpg --batch --homedir "$vault/recovery-key" --decrypt "$tmp/journal/baseline.gpg") == alphaworlds-production-erasure-v1 ]]
+for sealed in "$tmp"/journal/*.gpg; do
+    name=$(basename "$sealed")
+    [[ $name == baseline.gpg || $name =~ ^[a-f0-9-]{36}\.json\.gpg$ ]]
+    if [[ -e $vault/journal/$name ]]; then
+        cmp -s "$sealed" "$vault/journal/$name" || { echo 'Independent journal diverged' >&2; exit 1; }
+    else
+        gpg --batch --homedir "$vault/recovery-key" --decrypt "$sealed" >/dev/null
+        mv "$sealed" "$vault/journal/$name"
+    fi
+done
+stamps=$(rsync --list-only "$origin:/checkpoints/" | awk '$NF ~ /^20[0-9]{6}T[0-9]{6}Z$/ {print $NF}' | sort)
+[[ -n $stamps ]] || { echo 'No production checkpoint available' >&2; exit 1; }
+latest=$(find "$vault/checkpoints" -mindepth 1 -maxdepth 1 -type d -name '20??????T??????Z' | sort | tail -1)
+for stamp in $stamps; do
+    # An offline source may still expose expired snapshots on reconnection.
+    [[ $stamp > $(date -u -v-14d +%Y%m%dT%H%M%SZ) ]] || continue
+    [[ ! -e $vault/checkpoints/$stamp ]] || continue
+    mkdir -m 0700 "$tmp/$stamp"
+    rsync -rt --link-dest="${latest:-$vault/checkpoints}" "$origin:/checkpoints/$stamp/" "$tmp/$stamp/"
+    (cd "$tmp/$stamp" && shasum -a 256 -c SHA256SUMS)
+    mv "$tmp/$stamp" "$vault/checkpoints/$stamp"
+    latest="$vault/checkpoints/$stamp"
+done
+[[ -d "$vault/checkpoints/${stamps##*$'\n'}" ]]
+python3 - "${stamps##*$'\n'}" <<'PYCODE'
+import datetime as dt, sys
+now=dt.datetime.now(dt.timezone.utc)
+stamp=dt.datetime.strptime(sys.argv[1],"%Y%m%dT%H%M%SZ").replace(tzinfo=dt.timezone.utc)
+if not dt.timedelta(0) <= now-stamp <= dt.timedelta(hours=25):
+    sys.exit("Off-host checkpoint exceeds freshness target")
+PYCODE
+echo "Encrypted off-host copy current through ${stamps##*$'\n'}"

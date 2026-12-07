@@ -1,0 +1,39 @@
+#!/bin/bash
+# Persist an authorized pending request independently BEFORE destructive processing.
+set -euo pipefail
+umask 077
+[[ $EUID == 0 && $# == 1 && $1 =~ ^[a-f0-9]{8}-([a-f0-9]{4}-){3}[a-f0-9]{12}$ ]]
+id=$1
+base=/srv/alphaworlds-production
+etc=/etc/alphaworlds-production
+dest="$base/export/journal/$id.json.gpg"
+exec 9<"$base/backups/.lock"
+flock -n 9
+if [[ -s $dest ]]; then sha256sum "$dest"; exit; fi
+image=$(cat "$etc/erasure-image")
+[[ $image =~ ^sha256:[0-9a-f]{64}$ ]]
+temp=$(mktemp "$base/export/.pending/sealed.XXXXXXXX")
+trap 'rm -f -- "$temp"' EXIT
+export GNUPGHOME="$base/work"
+docker run --rm -i --pull=never --network=none --read-only --log-driver=none --cap-drop=ALL \
+    --pids-limit=32 --cpus=0.25 --memory=160m --security-opt=no-new-privileges --user=10001:10001 \
+    -v /run/alphaworlds-production-pg:/run/aw-pg:ro --env-file="$etc/migrate.env" "$image" python - "$id" <<'PY' |
+import sys
+from uuid import UUID
+from aw_api.db import get_engine
+from aw_api.erase_account import inventory
+from aw_api.research_sql import query
+with get_engine().begin() as conn:
+    query(conn, "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+    assert query(conn, "SELECT current_user='aw_migrate' AND session_user='aw_migrate'").scalar_one()
+    rid = UUID(sys.argv[1])
+    row = query(conn, """SELECT r.user_id, r.created_at FROM deletion_requests r JOIN users u ON u.id=r.user_id
+                        WHERE r.id=:id AND r.status='pending' AND u.status='deletion_pending'""", id=rid).one()
+    print(inventory(conn, rid, *row).model_dump_json())
+PY
+    gpg --batch --no-options --no-tty --no-auto-key-locate --recipient-file "$etc/backup-recipient.gpg" --encrypt > "$temp"
+chown root:awprodpull "$temp"
+chmod 0640 "$temp"
+mv -T "$temp" "$dest"
+sync -f "$base/export/journal"
+sha256sum "$dest"

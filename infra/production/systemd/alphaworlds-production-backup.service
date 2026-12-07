@@ -1,0 +1,22 @@
+[Unit]
+Description=Encrypt AlphaWorlds production database and objects
+After=alphaworlds-production-pg.service
+Requires=alphaworlds-production-pg.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/alphaworlds-production/backup
+UMask=0077
+Nice=15
+IOSchedulingClass=idle
+CPUQuota=30%
+MemoryMax=128M
+TasksMax=24
+TimeoutStartSec=25min
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/srv/alphaworlds-production/work /srv/alphaworlds-production/export
+RuntimeDirectory=alphaworlds-production-backup
+RuntimeDirectoryMode=0700
+LimitFSIZE=512M

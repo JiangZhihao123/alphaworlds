@@ -1,0 +1,54 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+base=/srv/alphaworlds-production
+etc=/etc/alphaworlds-production
+bin=/usr/local/libexec/alphaworlds-production
+pg=(runuser -u awprodpg -- /usr/lib/postgresql/17/bin/psql -XAtq -v ON_ERROR_STOP=1 -h /run/alphaworlds-production-pg -p 18543 -d alphaworlds)
+export GNUPGHOME=${RUNTIME_DIRECTORY:-$base/work}
+# External destructive maintenance and object writers that replace existing keys share this lock.
+exec 9<"$base/backups/.lock"
+flock -n 9 || { echo 'Production maintenance busy' >&2; exit 1; }
+# The lock excludes all producers. Power loss can leave a private, unpublished partial archive.
+find "$base/export/.pending" -mindepth 1 -maxdepth 1 -type d -name 'snapshot.????????' -exec rm -rf -- {} +
+stamp=$(date -u +%Y%m%dT%H%M%SZ)
+out="$base/export/checkpoints"
+python3 "$bin/snapshot.py" expire "$out"
+[[ ! -e $out/$stamp ]]
+tmp=$(mktemp -d "$base/export/.pending/snapshot.XXXXXXXX")
+trap 'rm -rf -- "$tmp"' EXIT
+"${pg[@]}" -c "SELECT marker FROM aw_ops.recovery_marker WHERE singleton" > "$tmp/marker"
+size=$("${pg[@]}" -c 'SELECT pg_database_size(current_database())')
+local_bytes=$(du -sb "$base/market" "$base/operator" | awk '{sum+=$1} END {print sum}')
+avail=$(df -PB1 "$base" | awk 'NR==2 {print $4}')
+(( avail - size - local_bytes - 300*1024*1024 >= 2*1024**3 )) || { echo 'Disk below recovery reserve' >&2; exit 1; }
+encrypt=(gpg --batch --no-options --no-tty --no-auto-key-locate --compress-algo none --recipient-file "$etc/backup-recipient.gpg" --encrypt)
+coproc SNAPSHOT { "${pg[@]}"; }
+snapshot_pid=$SNAPSHOT_PID
+printf 'SET idle_in_transaction_session_timeout=0; BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; SELECT pg_export_snapshot();\n' >&"${SNAPSHOT[1]}"
+read -r snapshot <&"${SNAPSHOT[0]}"
+[[ $snapshot =~ ^[A-Fa-f0-9-]+$ ]]
+"${pg[@]}" -v snapshot="$snapshot" -f "$bin/references.sql" > "$tmp/references"
+runuser -u awprodpg -- /usr/lib/postgresql/17/bin/pg_dump --snapshot="$snapshot" -h /run/alphaworlds-production-pg -p 18543 -Fc --lock-wait-timeout=10s -d alphaworlds | "${encrypt[@]}" > "$tmp/database.gpg"
+printf 'COMMIT;\n\\q\n' >&"${SNAPSHOT[1]}"
+wait "$snapshot_pid"
+tar --hard-dereference -cf - -C "$base" market operator | "${encrypt[@]}" > "$tmp/inputs.gpg"
+if [[ -f $etc/backup-r2.env || -f $etc/backup-image ]]; then
+    image=$(cat "$etc/backup-image")
+    [[ $image =~ ^sha256:[a-f0-9]{64}$ && -s $etc/backup-r2.env ]]
+    previous=$(find "$out" -mindepth 1 -maxdepth 1 -type d -name '20??????T??????Z' -printf '%f\n' | sort | tail -1)
+    python3 "$bin/snapshot.py" receive "$tmp" "$out/${previous:-none}/objects" "$image"
+    echo full > "$tmp/scope"
+else
+    # A pre-admission database with any application schema must have private artifact coverage.
+    [[ $("${pg[@]}" -c "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname NOT IN ('pg_catalog','information_schema','aw_ops') AND n.nspname NOT LIKE 'pg_toast%' AND c.relkind IN ('r','p','m','S')") == 0 ]]
+    echo bootstrap > "$tmp/scope"
+fi
+rm "$tmp/references"
+"$bin/journal-checkpoint"
+(cd "$tmp" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+chgrp -R awprodpull "$tmp"
+chmod -R g+rX "$tmp"
+mv -T "$tmp" "$out/$stamp"
+sync -f "$out"
+echo "Published $(cat "$out/$stamp/scope") checkpoint $stamp"

@@ -1,0 +1,28 @@
+#!/bin/bash
+# Run as the existing SSH operator. Append only the approved forced-command public key.
+set -euo pipefail
+umask 077
+read -r keytype public comment
+[[ $keytype == ssh-ed25519 && $public =~ ^[A-Za-z0-9+/=]+$ && $comment =~ ^[a-zA-Z0-9-]+$ ]]
+cd "$HOME/.ssh"
+[[ -f authorized_keys && ! -L authorized_keys && -O authorized_keys ]]
+exec 9>.alphaworlds-production-key.lock
+flock -x 9
+line="restrict,command=\"/usr/local/libexec/alphaworlds-production/export-readonly\" $keytype $public $comment"
+if grep -Fq "$public" authorized_keys; then
+    [[ $(grep -Fc "$public" authorized_keys) == 1 ]] && grep -Fxq "$line" authorized_keys
+    exit
+fi
+if grep -Fq 'command="/usr/local/libexec/alphaworlds-production/export-readonly"' authorized_keys; then
+    echo 'Review existing export key before rotation' >&2
+    exit 1
+fi
+tmp=$(mktemp .aw-production-key.XXXXXXXX)
+trap 'rm -f -- "$tmp"' EXIT
+cp --preserve=all authorized_keys "$tmp"
+before=$(sha256sum authorized_keys)
+if [[ -s $tmp && $(tail -c1 "$tmp" | od -An -tu1 | tr -d ' ') != 10 ]]; then echo >> "$tmp"; fi
+printf '%s\n' "$line" >> "$tmp"
+[[ $(sha256sum authorized_keys) == "$before" ]]
+mv -T "$tmp" authorized_keys
+sync -f .

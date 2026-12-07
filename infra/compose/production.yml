@@ -27,7 +27,7 @@ services:
     cpus: 0.50
     mem_limit: 384m
     restart: unless-stopped
-    env_file: [/etc/alphaworlds-production/app.env]
+    env_file: [/etc/alphaworlds-production/app.env, /etc/alphaworlds-production/r2-app.env]
     environment: *config
     volumes: ["/run/alphaworlds-production-pg:/run/aw-pg:ro"]
     ports: ["127.0.0.1:18541:8000"]
@@ -56,7 +56,7 @@ services:
     mem_limit: 640m
     restart: unless-stopped
     networks: [worker_egress]
-    env_file: [/etc/alphaworlds-production/worker.env]
+    env_file: [/etc/alphaworlds-production/worker.env, /etc/alphaworlds-production/r2-worker.env]
     environment:
       <<: *config
       AW_R2_PRIVATE_BUCKET: alphaworlds-prod-private

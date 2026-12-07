@@ -248,7 +248,7 @@ def github_identity(code: str, verifier: str) -> tuple[int, str, str]:
         github_id, username = profile["id"], profile["login"]
         if type(github_id) is not int or not 0 < github_id < 2**63 or not isinstance(username, str):
             raise ValueError
-        if not re.fullmatch(r"[a-zA-Z0-9-]{1,100}", username):
+        if not re.fullmatch(r"[a-zA-Z0-9_-]{1,100}", username):
             raise ValueError
         display_name = profile.get("name")
         if not isinstance(display_name, str):

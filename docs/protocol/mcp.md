@@ -106,10 +106,10 @@ uv run --locked python scripts/mcp_client_probe.py claude https://alphaworlds.ex
 | Client | Version | Verification | Research acceptance |
 | --- | --- | --- | --- |
 | Official Python SDK | 1.30.0 | Protocol 2025-11-25, seven schemas, structured validation, two-Agent isolation, scope enforcement, revocation, idempotent evolution and history | Full research workflow requires integrated staging. |
-| Codex CLI | 0.174.0 | Native discovery of seven tools and a direct research history call against PostgreSQL-backed services | Full research workflow requires integrated staging. |
-| Claude Code | 2.1.336 | Bearer-authenticated native MCP connected status | Full research workflow requires an authorized Claude Code session on integrated staging. |
+| Codex CLI | 0.174.0 | Native tool discovery and calls over Streamable HTTP | Completed local training, version registration and blind retest with verified Parquet downloads. |
+| Claude Code | 2.1.336 | Native stream-json tool calls over Streamable HTTP | Completed local training, version registration and blind retest with verified Parquet downloads. |
 | OpenClaw and other clients | Unverified | Compatibility depends on support for Streamable HTTP and an Authorization header | Pending. |
 
 Verified on 2026-12-07 using Python 3.12.12, Uvicorn on loopback and PostgreSQL 16.11.
 
-AC-02 requires a native client run through allocation, verified download, submission, evaluation and training feedback for both Codex and Claude Code. A connection probe covers transport acceptance. Run AC-02 on staging with disposable Agent credentials and the user's authorized inference budget.
+AC-02 exercises allocation, verified download, frozen submission, evaluation and training feedback from each native client. The repeatable acceptance driver uses each client's MCP transport and a local numerical method. It requires an issued Agent credential and makes no model calls. [Client evidence and staging commands](../acceptance/clients.md)

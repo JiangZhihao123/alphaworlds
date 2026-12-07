@@ -11,7 +11,7 @@ Each encrypted checkpoint was copied off-host, checksum-verified and decrypted. 
 | 11:09:42 · schema 0004 | 31 / 114 | 21 / 63 | 2 / 2 |
 | 11:36:15 · schema 0007, immediately before the final UI rollout | 35 / 339 | 64 / 192 | 4 / 3 |
 
-The second restore preserved seven runtime pins and seven private reports, the frozen scoring reference and all twenty historical blind reservations. The application role could not read private truth or the raw blind archive. The worker role could not read browser sessions. No temporary database or plaintext drill directory remained. The on-host encrypted checkpoint retention is 14 days.
+The second restore preserved seven runtime pins and seven private reports, the frozen scoring reference and all twenty historical blind reservations. The application role could not read private truth or the raw blind archive. The worker role could not read browser sessions. No temporary database or plaintext drill directory remained. The encrypted checkpoint retention window is 14 days. The operator vault and VPS copy counts are recorded below.
 
 ## Linux scoring reference
 
@@ -29,3 +29,13 @@ At 11:40 the database held 84 ready worlds. The 21 v0.1.0 Controlled worlds date
 | Realistic | 20 | 0 | 20 |
 
 All 84 generation jobs and seven evaluations had succeeded. The shared volume had 3.0 GiB available and reported 97% use, above the 80% alert threshold. Available RAM was 1,918 MiB and the 1 GiB swap was fully used. Worker, API and Web used approximately 149, 112 and 39 MiB. Cleanup preview examined 64 entries and found zero eligible. The hourly staging timer was active with a 64-entry limit and a 24-hour grace period. [Operations](../runbooks/ops.md) · [Cleanup](../runbooks/artifact-cleanup.md)
+
+## Encrypted staging vault and shared-disk recovery
+
+At 11:52 UTC the hourly operator LaunchAgent completed its first locked verification and duplicate-discard run after the initial operator transfer. All eight checkpoint IDs were present on the UUID-pinned external SSD in `/Volumes/Extreme SSD/AlphaWorlds-staging-checkpoints/` (418,174,971 bytes across the ciphertexts and manifests). Initial transfer reused four existing operator drill copies and streamed the other four from us-2. Every manifest matched the SSH source, both ciphertexts per checkpoint passed SHA-256 verification and all 16 decrypted successfully with the existing operator key. A subsequent streamed inspection of the SSD's 11:09:42 snapshot found 31 database table-data entries and 114 archived files. The full isolated restore for this ID is recorded above.
+
+Six duplicate directories were removed after individual locked verification. The root-private VPS directory `/srv/alphaworlds-staging/backups` kept `20261207T112632Z` and `20261207T113615Z`. Its allocated size fell from 418,295,808 to 283,848,704 bytes, reclaiming **134,447,104 bytes (128.22 MiB)**. Shared-root availability moved from 3,075,166,208 to 3,209,601,024 bytes (96% used). The gateway, daily backup timer and schema 0007 readiness check remained healthy on release `88763fa1`.
+
+The latest archive was 206,782,433 bytes. Fourteen daily copies of that size alone would occupy 2,894,954,062 bytes. At the measured post-reclamation free space, the backup preflight required 2,457,570,094 bytes (current object tree, database size, 32 MiB allowance and the 2 GiB reserve). This is a point-in-time capacity check on a shared volume. A 16-day isolated fixture exercised daily rotation, retaining the latest two server copies and all fourteen in-window off-site snapshots. Other fixtures covered the exact UTC expiry instant, altered files or manifests, missing storage, wrong volume identity, partial deletion and preservation of unrelated files. Four pre-existing encrypted drill copies remain on the operator's internal disk until their scheduled expiry.
+
+The LaunchAgent runs at operator login and hourly thereafter. Successful off-site updates require the logged-in Mac, pinned SSD, local SSH proxy, verified us-2 host and original recovery key. If the SSD or its contents change, in-window VPS copies accumulate and a future backup can fail the reserve check. The 14-day retention rule applies to all locations, including the last off-site copy. Disconnected media expire on reconnection. [Installation, recovery and verification](../runbooks/ops.md#备份恢复与监控)

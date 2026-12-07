@@ -43,6 +43,18 @@ The probe verifies the API's exact schema head, frontend and unauthenticated MCP
 
 Only a separately authorized host operator may install the approved file as `/etc/nginx/sites-enabled/alphaworlds-production.conf`, recheck `nginx -t` and reload the shared Nginx in its change window. Recheck hostname, DNS, live config ownership and other services immediately before cutover. An HTTPS probe resolving the hostname to the chosen origin should validate the publicly trusted TLS chain, home/readiness, MCP authorization and a complete real GitHub login/callback. Verify public DNS and the actual external MCP clients, backup/restore and alerts through the final production origin. A self-signed local rehearsal or a sign-in redirect alone cannot establish these live gates.
 
+## Read promotion traffic
+
+Administrators can read visits, sources, signups and first completed training at [Traffic and first training](https://alphaworlds.org/admin/traffic). On the production host the API container provides the same report in a read-only transaction. Select 1, 7 or 30 UTC calendar dates including today.
+
+```sh
+docker exec alphaworlds-production-api-1 python -m aw_api.traffic --days 7
+```
+
+Use a fixed channel on each promotion link so the source survives a missing referrer. For r/mcp use `https://alphaworlds.org/?utm_source=reddit_mcp`. For r/ClaudeCode, FinRL and V2EX use `reddit_claudecode`, `finrl` and `v2ex` respectively. Start internal browser checks in a fresh context at `/?utm_source=qa`. QA is excluded from the report.
+
+Visitor-days add the daily browser estimates. A returning browser can contribute on multiple dates. Source is the first channel observed that UTC day. At account creation the available channel is recorded once. The conversion rate counts how many accounts registered during the selected period have since completed at least one training evaluation. An empty signup cohort has no conversion rate. The report excludes accounts created before measurement and visits or signups that opted out.
+
 ## Isolated rehearsal, 2026-12-07
 
 A fresh Debian 13 VM ran the production Compose project with a separate PostgreSQL 17 Unix socket, all three DB roles, production R2 settings and non-issued credential fixtures. The existing Nginx configuration tested successfully with the candidate vhost in an isolated mount namespace. An authoritative local DNS fixture supplied TXT/A and empty AAAA. Wrong TXT, unexpected address and an existing matching wildcard vhost were rejected. The enabled directory remained unchanged.

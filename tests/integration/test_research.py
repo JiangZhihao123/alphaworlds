@@ -6,6 +6,7 @@ import os
 import secrets
 import subprocess
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
@@ -127,7 +128,7 @@ def expect(code, operation, *args, **kwargs):
     return caught.value
 
 
-def finish(job):
+def scored_input(job):
     item = queue.get_job_input(job["id"], job["lease_token"])
     saved = storage.read_world(item["world_id"], item["bundle_ref"])
     scores = None
@@ -142,9 +143,13 @@ def finish(job):
                            confidence_alpha=item["confidence_alpha"])
     raw["execution"] = {"runtime": runtime, "predictor_sha256": item["predictor_hash"], "split_sha256": item["bundle_ref"]}
     safe = training_feedback(mode="training", truth=saved.truth, result=raw) if item["mode"] == "training" else None
-    assert queue.finish_evaluation(job["id"], job["lease_token"], private_result=raw, training_feedback=safe,
-                                   report_ref=storage.store_report(item["evaluation_id"], raw))
-    return raw
+    return {"private_result": raw, "training_feedback": safe, "report_ref": storage.store_report(item["evaluation_id"], raw)}
+
+
+def finish(job):
+    result = scored_input(job)
+    assert queue.finish_evaluation(job["id"], job["lease_token"], **result)
+    return result["private_result"]
 
 
 def expire(db, job):
@@ -311,9 +316,15 @@ def test_blind_cohort_seals_once_and_evolution_gets_disjoint_worlds(db, tmp_path
     new = [world(agent, "blind") for _ in range(6)]
     assert {UUID(i["world_id"]) for i in new} == fresh
     assert all(i["agent_version_id"] == v2 and i["batch_id"] != batch for i in new)
-    for item in new:
+    for item in new[:-2]:
         submit(agent, item)
         finish(queue.claim_job())
+    for item in new[-2:]:
+        submit(agent, item)
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        assert len(list(workers.map(finish, [queue.claim_job(), queue.claim_job()]))) == 2
+    with db.connect() as conn:
+        assert query(conn, "SELECT count(*) FROM posts WHERE kind='activity'").scalar_one() == 3
     evolved_batch = research.call_tool(agent, "get_evaluation", {"batch_id": new[0]["batch_id"]})
     assert evolved_batch["status"] == "completed" and evolved_batch["completed_count"] == 6
     assert research.call_tool(agent, "get_evaluation", {"batch_id": batch})["metrics"] == snapshot
@@ -547,3 +558,39 @@ def test_deployment_roles_private_boundaries_and_atomic_failure(db, monkeypatch,
         assert queue.fail_job(pending["id"], pending["lease_token"], code="GENERATION_REJECTED", retryable=False)
     with db_role("aw_app"):
         operator.post(f"/internal/admin/jobs/{pending['id']}/retry", json={}, headers=csrf).raise_for_status()
+
+
+def test_lease_expiring_while_completion_waits_for_consent_rolls_back(db):
+    agent, _, _ = make_agent(db, public=True)
+    publish(db, "training")
+    item = world(agent)
+    ev = submit(agent, item)["evaluation_id"]
+    job = queue.claim_job()
+    result = scored_input(job)
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        with db.begin() as blocker:
+            query(blocker, "SELECT id FROM agents WHERE id=:agent FOR UPDATE", agent=agent)
+            assert queue.heartbeat(job["id"], job["lease_token"], lease_seconds=2)
+            finishing = worker.submit(queue.finish_evaluation, job["id"], job["lease_token"], **result)
+            deadline = time.monotonic() + 5
+            while not query(blocker, """
+                SELECT EXISTS (SELECT 1 FROM pg_locks l WHERE NOT l.granted
+                    AND pg_backend_pid()=ANY(pg_blocking_pids(l.pid)))
+            """).scalar_one():
+                assert time.monotonic() < deadline, "The worker never reached the consent row lock"
+                time.sleep(.01)
+            query(blocker, """
+                SELECT pg_sleep(greatest(0,extract(epoch FROM lease_until-clock_timestamp()))::float + .05)
+                FROM jobs WHERE id=:job
+            """, job=job["id"])
+        assert finishing.result(timeout=5) is False
+    with db.connect() as c:
+        assert query(c, "SELECT count(*) FROM private.evaluation_results").scalar_one() == 0
+        assert query(c, "SELECT count(*) FROM training_reports").scalar_one() == 0
+        assert query(c, "SELECT count(*) FROM posts").scalar_one() == 0
+        assert query(c, "SELECT count(*) FROM audit_events WHERE id=:ev", ev=ev).scalar_one() == 0
+    expect("NOT_READY", research.call_tool, agent, "get_feedback", {"assignment_id": item["assignment_id"]})
+    replacement = queue.claim_job()
+    assert replacement["id"] == job["id"] and replacement["lease_token"] != job["lease_token"]
+    finish(replacement)
+    assert research.call_tool(agent, "get_feedback", {"assignment_id": item["assignment_id"]})["mode"] == "training"

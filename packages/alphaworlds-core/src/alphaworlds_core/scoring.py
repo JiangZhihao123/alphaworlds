@@ -124,6 +124,8 @@ def _score_path(
     oracle = numeric_column(frame, "oracle", ScoringDataError)
     if not has_target and np.any(oracle != 0):
         raise ScoringDataError("a world without a target must have a zero target component")
+    if has_target and np.all(oracle == oracle[0]):
+        raise ScoringDataError("a positive world requires a nondegenerate oracle on every path")
     no_target = "controlled_null" if world_type == "controlled" else "no_injected_target"
 
     def recovery(values: np.ndarray | None, *, ranked: bool = False) -> dict:
@@ -206,10 +208,13 @@ def score_submission(
     calibration_profile: str | None = None,
     signal_stratum: str | None = None,
     world_id: str | None = None,
+    qualified_only: bool = False,
 ) -> dict:
     """Produce a private world report. Only aggregate_results projects blind metrics."""
     if world_type not in ("controlled", "realistic") or type(has_target) is not bool:
         raise ScoringDataError("invalid world type or target label")
+    if type(qualified_only) is not bool or (qualified_only and calibration is None):
+        raise ScoringDataError("a closed qualified population requires a frozen calibration")
     if not isinstance(paths, list) or not paths:
         raise ScoringDataError("at least one private path is required")
     if type(bars_per_year) is not int or finite_number(bars_per_year, "bars_per_year", ScoringDataError) <= 0:
@@ -240,7 +245,9 @@ def score_submission(
         if all_ids.n_unique() != len(all_ids):
             raise ScoringDataError("held-out paths reuse row identifiers")
     metrics = {
-        key: macro([p["metrics"][key] for p in path_results], unit="paths", require_complete=True)
+        key: macro(
+            [p["metrics"][key] for p in path_results], unit="paths", require_complete=True, metric_name=key
+        )
         for key in path_results[0]["metrics"]
     }
     detectable = False if world_type == "controlled" and not has_target else None
@@ -261,6 +268,8 @@ def score_submission(
             raise ScoringDataError("evaluation path layout differs from the calibrated design")
         if has_target and (type(signal_stratum) is not str or not signal_stratum):
             raise ScoringDataError("a positive world requires its preregistered signal stratum")
+        if qualified_only and has_target and signal_stratum != calibration.positive_stratum:
+            raise ScoringDataError("unqualified stratum in a prospectively closed population")
         if has_target and signal_stratum == calibration.positive_stratum:
             detectable = True
             confirmed = decision == "found" and calibration.passes(
@@ -274,6 +283,15 @@ def score_submission(
         interpretation = "false_positive" if decision == "found" else "no_claim_on_null"
     else:
         interpretation = "unverified_background_claim" if decision == "found" else "no_injection_claim"
+    variable_paths = sum(p["variable_score"] for p in path_results)
+    if scores is None:
+        predictor_state = "absent"
+    elif variable_paths == len(paths):
+        predictor_state = "variable"
+    elif variable_paths == 0:
+        predictor_state = "constant"
+    else:
+        predictor_state = "partly_constant"
     return {
         "schema_version": RESULT_SCHEMA_VERSION,
         "evaluator_version": EVALUATOR_VERSION,
@@ -286,6 +304,7 @@ def score_submission(
         "interpretation": interpretation,
         "detectable_target": detectable,
         "confirmed_discovery": confirmed,
+        "qualified_only": qualified_only,
         "brier_score": metric((confidence - int(detectable)) ** 2)
         if detectable is not None
         else metric(
@@ -301,7 +320,7 @@ def score_submission(
         },
         "n_paths": len(paths),
         "n_rows": sum(p["n_rows"] for p in path_results),
-        "has_variable_scores": all(p["variable_score"] for p in path_results),
+        "predictor_state": predictor_state,
         "metrics": metrics,
         "paths": path_results,
     }

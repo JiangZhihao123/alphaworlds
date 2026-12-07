@@ -9,8 +9,7 @@ async function authorize() {
   try {
     const context = await browser.newContext();
     await context.addCookies([{
-      name: "aw_session", value: session, domain: new URL(origin).hostname,
-      path: "/oauth/consent", httpOnly: true, sameSite: "Lax",
+      name: "aw_session", value: session, url: origin, httpOnly: true, sameSite: "Lax",
     }]);
     const page = await context.newPage();
     await page.goto(authorizationUrl);

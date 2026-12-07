@@ -136,7 +136,9 @@ def list_credentials(agent_id: UUID, page: Page = Depends(), user: User = Depend
     with get_engine().connect() as conn:
         owned_agent(conn, agent_id, user)
         return select_page(conn, """
-            SELECT c.id,c.scopes,c.created_at,c.expires_at,c.revoked_at,c.last_used_at,
+            SELECT c.id,COALESCE(g.scopes,c.scopes) AS scopes,c.created_at,
+                   LEAST(c.expires_at,COALESCE(g.refresh_expires_at,g.code_expires_at)) AS expires_at,
+                   c.revoked_at,c.last_used_at,
                    CASE WHEN c.token_digest IS NULL THEN
                        COALESCE(NULLIF(cl.metadata->>'client_name',''), 'MCP client') END AS oauth_client_name
             FROM agent_credentials c LEFT JOIN mcp_oauth_grants g ON g.credential_id=c.id

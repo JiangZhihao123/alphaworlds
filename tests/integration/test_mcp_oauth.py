@@ -10,12 +10,14 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from datetime import datetime
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 import httpx
 import pytest
 import uvicorn
+from starlette.responses import Response
 from mcp import ClientSession
 from mcp.client.auth import OAuthClientProvider
 from mcp.client.streamable_http import streamable_http_client
@@ -52,7 +54,11 @@ class Site:
                 self.users.append(user)
                 query(conn, """INSERT INTO web_sessions(user_id,token_digest,expires_at)
                     VALUES (:user,:digest,now()+interval '1 hour')""", user=user, digest=identity_auth.digest(nonce))
-            browser.cookies.set("aw_session", nonce, domain="127.0.0.1", path="/")
+            signed_in = Response()
+            identity_auth.set_browser_cookie(signed_in, nonce, max_age=3600)
+            browser.cookies.extract_cookies(httpx.Response(
+                200, request=httpx.Request("GET", self.origin), headers=signed_in.headers
+            ))
         return browser
 
     def register(self, browser, **fields):
@@ -116,9 +122,10 @@ def site(monkeypatch):
     monkeypatch.setenv("DATABASE_URL", url)
     monkeypatch.setenv("AW_ENV", "test")
     admin = create_engine(url)
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        origin = f"http://127.0.0.1:{sock.getsockname()[1]}"
+    # Keep the site's session cookie off the native clients' localhost / IPv4 callbacks.
+    with socket.socket(socket.AF_INET6) as sock:
+        sock.bind(("::1", 0))
+        origin = f"http://[::1]:{sock.getsockname()[1]}"
         monkeypatch.setenv("PUBLIC_BASE_URL", origin)
         target = Site(origin, admin)
         with db_role("aw_app"):
@@ -160,7 +167,7 @@ def test_discovery_client_registration_and_callback_restrictions(site):
         assert metadata["client_id_metadata_document_supported"] is False
         for uri in ("https://outside.test/callback", "http://localhost.other.test/callback",
                     CALLBACK + "?to=external", CALLBACK + "#fragment", "http://u@127.0.0.1/callback",
-                    "http://localhost/other"):
+                    "http://localhost/other", "http://[::1]:54321/callback"):
             assert browser.post("/register", json={"redirect_uris": [uri]}).json()["error"] == "invalid_redirect_uri"
         assert browser.post("/register", json={"redirect_uris": [CALLBACK], "scope": "not-granted"}).status_code == 400
         client = site.register(browser)
@@ -351,6 +358,17 @@ def test_worker_roles_and_expiration(site):
         token = browser.post("/token", data=site.grant(browser, client, agent=agent)).json()
         credentials = browser.get(f"/internal/agents/{agent}/credentials").json()["items"]
         assert len(credentials) == 2 and credentials[-1]["revoked_at"] is not None
+        refresh = {"grant_type": "refresh_token", "client_id": client["client_id"],
+                   "refresh_token": token["refresh_token"], "scope": "research:read"}
+        refreshed = browser.post("/token", data=refresh)
+        assert refreshed.status_code == 200 and refreshed.json()["scope"] == "research:read"
+        token = refreshed.json()
+        current = browser.get(f"/internal/agents/{agent}/credentials").json()["items"][0]
+        assert current["scopes"] == ["research:read"]
+        with site.db.connect() as conn:
+            expires = query(conn, "SELECT refresh_expires_at FROM mcp_oauth_grants WHERE credential_id=:id",
+                            id=current["id"]).scalar_one()
+        assert datetime.fromisoformat(current["expires_at"]) == expires
         with site.db.begin() as conn:
             query(conn, "UPDATE mcp_oauth_grants SET access_expires_at=now(),refresh_expires_at=now() WHERE client_id=:id",
                   id=client["client_id"])

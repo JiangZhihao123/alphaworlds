@@ -24,25 +24,27 @@ def db_thread(fn):
     return call
 
 
-def native_callback(uri: AnyUrl) -> bool:
+def native_callback(uri: AnyUrl, issuer: str) -> bool:
     return (
         uri.scheme == "http" and uri.host in {"127.0.0.1", "localhost", "[::1]"}
+        and uri.host != AnyHttpUrl(issuer).host
         and uri.username is None and uri.password is None and uri.query is None and uri.fragment is None
         and re.fullmatch(r"/callback(?:/[a-zA-Z0-9_-]{1,128})?", uri.path or "") is not None
     )
 
 
 class NativeClient(OAuthClientInformationFull):
+    issuer: str
     secret_digest: bytes | None = Field(default=None, exclude=True)
 
     def validate_redirect_uri(self, redirect_uri: AnyUrl | None) -> AnyUrl:
         # RFC 8252 §7.3 allows the OS to choose a different loopback port on each login.
-        if redirect_uri is not None and native_callback(redirect_uri):
+        if redirect_uri is None:
+            redirect_uri = super().validate_redirect_uri(None)
+        if native_callback(redirect_uri, self.issuer):
             for registered in self.redirect_uris or []:
                 if (redirect_uri.host, redirect_uri.path) == (registered.host, registered.path):
                     return redirect_uri
-        if redirect_uri is None:
-            return super().validate_redirect_uri(None)
         raise InvalidRedirectUriError("The loopback callback is not registered for this client.")
 
 
@@ -65,8 +67,8 @@ class OAuthStore:
     @db_thread
     def register_client(self, client: OAuthClientInformationFull) -> None:
         redirects = client.redirect_uris or []
-        if not 1 <= len(redirects) <= 8 or not all(native_callback(uri) for uri in redirects):
-            raise RegistrationError("invalid_redirect_uri", "Register a native HTTP loopback callback.")
+        if not 1 <= len(redirects) <= 8 or not all(native_callback(uri, self.issuer) for uri in redirects):
+            raise RegistrationError("invalid_redirect_uri", "Register an HTTP loopback callback on a different hostname from the AlphaWorlds site.")
         if (client.token_endpoint_auth_method not in {"none", "client_secret_post"}
                 or set(client.grant_types) != {"authorization_code", "refresh_token"}
                 or client.response_types != ["code"]):
@@ -94,7 +96,7 @@ class OAuthStore:
         with get_engine().connect() as conn:
             row = query(conn, "SELECT metadata,secret_digest FROM mcp_oauth_clients WHERE id=:id AND issuer=:issuer",
                         id=key, issuer=self.issuer).first()
-        return NativeClient(**row.metadata, secret_digest=row.secret_digest) if row else None
+        return NativeClient(**row.metadata, issuer=self.issuer, secret_digest=row.secret_digest) if row else None
 
     @db_thread
     def authorize(self, client: NativeClient, params: AuthorizationParams) -> str:

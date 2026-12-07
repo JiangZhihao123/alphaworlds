@@ -18,7 +18,7 @@ from alphaworlds_core.scoring_statistics import CALIBRATION_VERSION
 
 from . import storage
 from .db import get_engine
-from .research_sql import query
+from .research_sql import lock_artifact_digest, query
 
 
 @lru_cache(maxsize=None)
@@ -100,6 +100,7 @@ def freeze_rule(bundle) -> dict:
         if binding is None:
             if source:
                 _qualified(evidence, provenance, profile)
+                lock_artifact_digest(conn, requested)
                 if storage.save_calibration(evidence) != requested:
                     raise ScoringDataError("Private snapshot did not preserve the canonical evidence digest")
             query(conn, """

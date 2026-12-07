@@ -1,0 +1,16 @@
+# Overlay for the reviewed production Compose project.
+services:
+  cleanup:
+    extends: {file: compose.yml, service: migrate}
+    command: [python, -m, aw_api.cleanup_artifacts, --help]
+    network_mode: bridge
+    env_file: [/etc/alphaworlds-production/cleanup-r2.env]
+    environment:
+      AW_STORAGE: r2
+      AW_R2_ENDPOINT: https://${AW_R2_ACCOUNT_ID:?missing project account}.r2.cloudflarestorage.com
+      AW_R2_OBSERVATION_BUCKET: alphaworlds-prod-observations
+      AW_R2_PRIVATE_BUCKET: alphaworlds-prod-private
+      AW_R2_PREDICTOR_BUCKET: alphaworlds-prod-predictors
+    volumes:
+      - /srv/alphaworlds-production/backups/.lock:/run/aw-backup.lock:ro
+      - /srv/alphaworlds-production/cleanup:/var/lib/alphaworlds/cleanup:rw

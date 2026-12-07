@@ -1,0 +1,10 @@
+[Unit]
+Description=Sweep a bounded slice of AlphaWorlds %i storage hourly
+
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=5min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

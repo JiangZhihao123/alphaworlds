@@ -31,8 +31,8 @@ def _served_evaluators():
     return [EVALUATOR_VERSION, *(version.strip() for version in draining if version.strip())]
 
 
-def _blind_member(conn, agent_id, version, world_type, count):
-    keys = dict(agent=agent_id, version=version, world_type=world_type, evaluator=EVALUATOR_VERSION)
+def _blind_member(conn, agent_id, owner_id, version, world_type, count):
+    keys = dict(agent=agent_id, owner=owner_id, version=version, world_type=world_type, evaluator=EVALUATOR_VERSION)
     batch = query(conn, """
         SELECT id,evaluator_version FROM evaluation_batches WHERE agent_id=:agent AND agent_version_id=:version
         AND world_type=:world_type AND evaluator_version=ANY(CAST(:served AS text[])) AND status='open'
@@ -40,24 +40,30 @@ def _blind_member(conn, agent_id, version, world_type, count):
     """, **keys, served=_served_evaluators()).one_or_none()
     if batch is None:
         # The first eligible draw per version is fixed before any submissions. Further cohorts use ordinary stock.
+        # Different Agents of this owner can race for the last full cohort. Other
+        # owners may enroll the same worlds concurrently, including the same draw.
+        query(conn, "SELECT pg_advisory_xact_lock(173953985,hashtext(:owner))", owner=str(owner_id))
         draw = query(conn, """
-            UPDATE comparison_draws SET consumed=true WHERE id=(
-                SELECT d.id FROM comparison_draws d WHERE NOT d.consumed AND d.world_type=:world_type
-                AND d.evaluator_version=:evaluator AND d.target_count=:count AND NOT EXISTS (
-                    SELECT 1 FROM evaluation_batches b WHERE b.agent_id=:agent AND b.agent_version_id=:version
-                    AND b.world_type=:world_type AND b.evaluator_version=:evaluator AND b.comparison_draw_id IS NOT NULL
-                ) AND NOT EXISTS (
-                    SELECT 1 FROM worlds w JOIN world_families f ON f.id=w.family_id WHERE w.comparison_draw_id=d.id
-                    AND (w.blind_reserved OR w.status<>'ready' OR NOT f.enabled)
-                ) ORDER BY d.id LIMIT 1 FOR UPDATE OF d SKIP LOCKED
-            ) RETURNING id
+            SELECT d.id FROM comparison_draws d WHERE NOT d.consumed AND d.world_type=:world_type
+            AND d.evaluator_version=:evaluator AND d.target_count=:count AND NOT EXISTS (
+                SELECT 1 FROM evaluation_batches b WHERE b.agent_id=:agent AND b.agent_version_id=:version
+                AND b.world_type=:world_type AND b.evaluator_version=:evaluator AND b.comparison_draw_id IS NOT NULL
+            ) AND EXISTS (
+                SELECT 1 FROM worlds w JOIN world_families f ON f.id=w.family_id
+                LEFT JOIN blind_world_reservations seen ON seen.world_id=w.id AND seen.owner_id=:owner
+                WHERE w.comparison_draw_id=d.id
+                HAVING count(*)=:count AND bool_and(seen.world_id IS NULL AND NOT w.blind_reserved
+                    AND w.status='ready' AND f.enabled AND w.rule_version=:evaluator AND w.world_type=:world_type)
+            ) ORDER BY d.id LIMIT 1
         """, **keys, count=count).scalar()
         stock = "w.comparison_draw_id IS NULL" if draw is None else "w.comparison_draw_id=:draw"
         candidates = query(conn, f"""
             SELECT w.id FROM worlds w JOIN world_families f ON f.id=w.family_id
             WHERE w.status='ready' AND w.mode='blind' AND w.world_type=:world_type
                 AND w.rule_version=:evaluator AND f.enabled AND NOT w.blind_reserved AND {stock}
-            ORDER BY random() LIMIT :count FOR NO KEY UPDATE OF w SKIP LOCKED
+                AND NOT EXISTS (SELECT 1 FROM blind_world_reservations seen
+                                WHERE seen.owner_id=:owner AND seen.world_id=w.id)
+            ORDER BY random() LIMIT :count
         """, **keys, count=count, draw=draw).scalars().all()
         if len(candidates) != count:
             raise no_world()
@@ -100,7 +106,7 @@ def _get_world(conn, agent, args, settings):
     batch_id = None
     evaluator = EVALUATOR_VERSION
     if args.mode == "blind":
-        world_id, batch_id, evaluator = _blind_member(conn, agent["id"], version, world_type, settings["cohort_size"])
+        world_id, batch_id, evaluator = _blind_member(conn, agent["id"], agent["owner_id"], version, world_type, settings["cohort_size"])
     else:
         world_id = query(conn, """
             SELECT w.id FROM worlds w JOIN world_families f ON f.id=w.family_id

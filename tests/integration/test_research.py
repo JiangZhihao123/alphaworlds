@@ -28,7 +28,7 @@ from alphaworlds_core.predictor import predict_expression
 from alphaworlds_core.realistic import generate_realistic
 from alphaworlds_core.scoring import EVALUATOR_VERSION, score_submission
 from alphaworlds_core.worlds import generate_controlled
-from aw_api import identity, research, research_queue as queue, scientific_rule, storage, worker
+from aw_api import comparisons, identity, research, research_queue as queue, scientific_rule, storage, worker
 from aw_api.db import get_engine
 from aw_api.errors import ServiceError
 from aw_api.research_models import canonical_json
@@ -81,12 +81,13 @@ def db(research_db):
     return research_db
 
 
-def make_agent(db, *, public=False):
-    agent, version, user = uuid4(), uuid4(), uuid4()
+def make_agent(db, *, public=False, owner=None):
+    agent, version, user = uuid4(), uuid4(), owner or uuid4()
     with db.begin() as conn:
-        query(conn, """
-            INSERT INTO users(id,github_id,username,display_name) VALUES (:user,:github,'tester','Test researcher')
-        """, user=user, github=secrets.randbelow(2**62) + 1)
+        if owner is None:
+            query(conn, """
+                INSERT INTO users(id,github_id,username,display_name) VALUES (:user,:github,'tester','Test researcher')
+            """, user=user, github=secrets.randbelow(2**62) + 1)
         query(conn, """
             INSERT INTO agents(id,owner_id,name,slug,visibility,auto_publish,current_version_id)
             VALUES (:agent,:user,'Study',:slug,:visibility,:activity,:version)
@@ -571,32 +572,100 @@ def test_worker_claims_only_its_installed_evaluator(db, monkeypatch):
     assert research.call_tool(agent, "get_feedback", {"assignment_id": item["assignment_id"]})["mode"] == "training"
 
 
-def test_global_blind_reservations_survive_concurrent_owners_and_erasure(db):
+def test_blind_reservations_per_account_survive_agent_deletion_and_end_at_erasure(db):
     first, _, owner = make_agent(db)
-    second, _, _ = make_agent(db)
-    third, _, _ = make_agent(db)
-    stock = {publish(db, "blind") for _ in range(10)}
+    sibling, sibling_version, _ = make_agent(db, owner=owner)
+    other, _, other_owner = make_agent(db)
+    stock = {publish(db, "blind") for _ in range(5)}
     with db_role("aw_app"), ThreadPoolExecutor(max_workers=2) as pool:
-        batches = list(pool.map(lambda agent: world(agent, "blind")["batch_id"], (first, second)))
-    with db.begin() as c:
-        members = [set(query(c, "SELECT world_id FROM batch_members WHERE batch_id=:batch",
-                             batch=b).scalars()) for b in batches]
-        assert len(members[0]) == len(members[1]) == 5
-        assert members[0].isdisjoint(members[1]) and members[0] | members[1] == stock
-        query(c, "DELETE FROM users WHERE id=:owner", owner=owner)
-        assert query(c, "SELECT count(*) FROM batch_members").scalar_one() == 5
-        assert query(c, "SELECT count(*) FROM worlds WHERE blind_reserved").scalar_one() == 10
-    with db_role("aw_app"):
-        expect("NO_WORLD_AVAILABLE", world, third, "blind")
-        with get_engine().begin() as c, pytest.raises(IntegrityError):
-            query(c, """INSERT INTO batch_members(batch_id,agent_id,world_id,slot) VALUES (:batch,:agent,:world,6)""",
-                  batch=batches[1], agent=second, world=next(iter(members[0])))
+        items = list(pool.map(lambda agent: world(agent, "blind"), (first, other)))
+        assert items[0]["batch_id"] != items[1]["batch_id"]
+        expect("NO_WORLD_AVAILABLE", world, sibling, "blind")
+        with pytest.raises(IntegrityError) as duplicate, get_engine().begin() as c:
+            batch = query(c, """INSERT INTO evaluation_batches(agent_id,agent_version_id,world_type,evaluator_version,target_count)
+                                VALUES (:agent,:version,'controlled',:rule,5) RETURNING id""",
+                          agent=sibling, version=sibling_version, rule=research.EVALUATOR_VERSION).scalar_one()
+            query(c, """INSERT INTO batch_members(batch_id,agent_id,world_id,slot)
+                        VALUES (:batch,:agent,:world,1)""", batch=batch, agent=sibling, world=next(iter(stock)))
+        assert duplicate.value.orig.diag.constraint_name == "blind_world_reservations_pkey"
+        new_version = research.call_tool(first, "record_evolution", {
+            "request_id": str(uuid4()), "change_summary": "Change method",
+        })
+        expect("NO_WORLD_AVAILABLE", world, first, "blind", agent_version_id=new_version["agent_version_id"])
+        for item, agent in zip(items, (first, other), strict=True):
+            recovered = world(agent, "blind", assignment_id=item["assignment_id"])
+            assert recovered["batch_id"] == item["batch_id"]
+        with get_engine().begin() as c, pytest.raises(ProgrammingError):
+            query(c, "DELETE FROM blind_world_reservations")
         with get_engine().begin() as c, pytest.raises(ProgrammingError):
             query(c, "UPDATE worlds SET blind_reserved=false")
     with db_role("aw_worker"), get_engine().begin() as c, pytest.raises(ProgrammingError):
         query(c, "UPDATE worlds SET blind_reserved=false")
+    with db.begin() as c:
+        for item in items:
+            assert set(query(c, "SELECT world_id FROM batch_members WHERE batch_id=:batch",
+                             batch=item["batch_id"]).scalars()) == stock
+        query(c, "DELETE FROM agents WHERE id=:agent", agent=first)
+        assert set(query(c, "SELECT world_id FROM blind_world_reservations WHERE owner_id=:owner",
+                         owner=owner).scalars()) == stock
+    with db_role("aw_app"):
+        expect("NO_WORLD_AVAILABLE", world, sibling, "blind")
+    with db.begin() as c:
+        query(c, "DELETE FROM users WHERE id=:owner", owner=owner)
+        assert query(c, "SELECT DISTINCT owner_id FROM blind_world_reservations").scalars().all() == [other_owner]
+    fresh, _, _ = make_agent(db)
+    assert world(fresh, "blind")["world_id"] in {str(w) for w in stock}
     shared = publish(db, "training")
-    assert world(second)["world_id"] == world(third)["world_id"] == str(shared)
+    assert world(fresh)["world_id"] == world(other)["world_id"] == str(shared)
+
+
+def test_two_agents_racing_for_same_account_stock(db):
+    first, _, owner = make_agent(db)
+    second, _, _ = make_agent(db, owner=owner)
+    stock = {publish(db, "blind") for _ in range(5)}
+
+    def claim(agent):
+        try:
+            return world(agent, "blind")["batch_id"]
+        except ServiceError as exc:
+            assert exc.code == "NO_WORLD_AVAILABLE"
+            return None
+
+    with db_role("aw_app"), ThreadPoolExecutor(max_workers=2) as pool:
+        claims = list(pool.map(claim, (first, second)))
+    assert claims.count(None) == 1
+    with db.begin() as c:
+        assert set(query(c, "SELECT world_id FROM blind_world_reservations").scalars()) == stock
+        assert query(c, "SELECT count(*) FROM evaluation_batches").scalar_one() == 1
+
+
+def test_same_registered_draw_can_be_used_by_two_owners(db):
+    first, _, owner = make_agent(db)
+    other, _, _ = make_agent(db)
+    sibling, _, _ = make_agent(db, owner=owner)
+    with db_role("aw_worker"):
+        draw = comparisons.prepare_draw("controlled", n_bars=128, test_bars=48)
+    with db_role("aw_app"), ThreadPoolExecutor(max_workers=2) as pool:
+        a, b = pool.map(lambda agent: world(agent, "blind"), (first, other))
+        expect("NO_WORLD_AVAILABLE", world, sibling, "blind")
+        expect("NOT_FOUND", research.call_tool, first, "get_evaluation", {"batch_id": b["batch_id"]})
+    with db.connect() as c:
+        for batch in (a["batch_id"], b["batch_id"]):
+            assert query(c, "SELECT comparison_draw_id FROM evaluation_batches WHERE id=:b", b=batch).scalar_one() == draw
+            assert query(c, """SELECT count(*) FROM batch_members m JOIN worlds w ON w.id=m.world_id
+                                WHERE m.batch_id=:b AND w.comparison_draw_id=:draw""", b=batch, draw=draw).scalar_one() == 5
+    for agent, current in ((first, a), (other, b)):
+        for slot in range(5):
+            with db_role("aw_app"):
+                item = current if slot == 0 else world(agent, "blind")
+                assert item["batch_id"] == current["batch_id"]
+                submit(agent, item)
+            with db_role("aw_worker"):
+                assert worker.run_one(job_type="evaluate")
+        with db_role("aw_app"):
+            report = research.call_tool(agent, "get_evaluation", {"batch_id": current["batch_id"]})
+            assert report["status"] == "completed" and report["metrics"]["n_worlds"] == 5
+            assert report["comparison_key"] is None
 
 
 def test_existing_worlds_and_open_batches_across_upgrade(db, monkeypatch):

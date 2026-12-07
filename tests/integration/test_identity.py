@@ -54,7 +54,9 @@ def identity_db():
             command.upgrade(config, "0001_identity")
             # This isolated schema exercises just the identity migrations. OAuth conformance uses the full head.
             with get_engine().begin() as conn, Operations.context(MigrationContext.configure(conn)):
-                ScriptDirectory.from_config(config).get_revision("0008_mcp_oauth").module.upgrade()
+                scripts = ScriptDirectory.from_config(config)
+                for revision in ("0008_mcp_oauth", "0009_traffic"):
+                    scripts.get_revision(revision).module.upgrade()
             try:
                 yield get_engine()
             finally:

@@ -14,13 +14,13 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.datastructures import MutableHeaders
 
-from . import identity, mcp_consent, research, storage
+from . import identity, mcp_consent, research, storage, traffic
 from .db import get_engine
 from .errors import ServiceError
 from .mcp_server import create_mcp
 
 
-SCHEMA_HEAD = "0008_mcp_oauth"
+SCHEMA_HEAD = "0009_traffic"
 logger = logging.getLogger("uvicorn.error")
 STATUS = {
     "UNAUTHORIZED": 401, "FORBIDDEN": 403, "NOT_FOUND": 404, "VALIDATION_ERROR": 422,
@@ -31,12 +31,15 @@ STATUS = {
 
 
 class AccessLogFilter(logging.Filter):
-    """Keep signed download tickets and OAuth state/code out of access logs."""
+    """Omit traffic collector peers and keep signed tickets and OAuth codes out of access logs."""
 
     def filter(self, record):
         if isinstance(record.args, tuple) and len(record.args) == 5 and isinstance(record.args[2], str):
             peer, method, target, version, status = record.args
-            record.args = (peer, method, target.split("?", 1)[0], version, status)
+            path = target.split("?", 1)[0]
+            if path == "/internal/traffic/view":
+                return False
+            record.args = (peer, method, path, version, status)
         return True
 
 
@@ -109,6 +112,7 @@ def create_app() -> FastAPI:
     app.include_router(identity.router)
     app.include_router(research.router)
     app.include_router(storage.router)
+    app.include_router(traffic.router)
 
     @app.exception_handler(ServiceError)
     async def business_error(request: Request, exc: ServiceError):

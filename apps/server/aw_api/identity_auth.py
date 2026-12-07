@@ -299,6 +299,8 @@ def github_identity(code: str, verifier: str) -> tuple[int, str, str]:
 
 
 def finish_github(request: Request) -> Response:
+    from .traffic import signup_source
+
     token = browser_token(request)
     states = request.query_params.getlist("state")
     if token is None or len(states) != 1 or not OPAQUE_SECRET.fullmatch(states[0]):
@@ -330,11 +332,12 @@ def finish_github(request: Request) -> Response:
     session = secrets.token_urlsafe(32)
     with get_engine().begin() as conn:
         row = conn.execute(text("""
-            INSERT INTO users (github_id, username, display_name)
-            VALUES (:github_id, :username, :display_name)
+            INSERT INTO users (github_id, username, display_name, signup_source)
+            VALUES (:github_id, :username, :display_name, :source)
             ON CONFLICT (github_id) DO UPDATE SET username = EXCLUDED.username, display_name = EXCLUDED.display_name
             RETURNING id, status
-        """), {"github_id": github_id, "username": username, "display_name": display_name}).one()
+        """), {"github_id": github_id, "username": username, "display_name": display_name,
+               "source": signup_source(request)}).one()
         if row.status != "active":
             raise HTTPException(403, "This account is unavailable.")
         conn.execute(text("""

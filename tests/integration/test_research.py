@@ -10,7 +10,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
-from uuid import UUID, uuid4
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 import pytest
 from alembic import command
@@ -23,6 +23,7 @@ from sqlalchemy.exc import ProgrammingError
 
 from alphaworlds_core.feedback import training_feedback
 from alphaworlds_core.predictor import predict_expression
+from alphaworlds_core.realistic import generate_realistic
 from alphaworlds_core.scoring import EVALUATOR_VERSION, score_submission
 from alphaworlds_core.worlds import generate_controlled
 from aw_api import identity, research, research_queue as queue, storage
@@ -95,17 +96,20 @@ def make_agent(db, *, public=False):
     return agent, version, user
 
 
-def publish(db, mode, family="null"):
-    world_id = uuid4()
-    bundle = generate_controlled(world_id=world_id, seed=481, mode=mode, family=family,
-                                 target_ic=0.0 if family == "null" else 0.1,
-                                 n_bars=48, n_assets=1, test_bars=24, n_paths=3)
+def publish(db, mode, family="null", *, market_source=None, world_id=None):
+    world_id = world_id or uuid4()
+    inputs = dict(world_id=world_id, seed=481, mode=mode, family=family,
+                  target_ic=0.0 if family == "null" else 0.1, n_bars=48, n_assets=1, test_bars=24, n_paths=3)
+    if market_source is None:
+        bundle = generate_controlled(**inputs)
+    else:
+        bundle = generate_realistic(source=market_source, **inputs)
     manifest, ref = storage.store_world(world_id, bundle)
     # Unknown generator metadata, including nested metadata, cannot enter an application projection.
     manifest["private_ref"] = "secret-index"
     manifest["evaluation_rules"]["private_ref"] = "secret-index"
     with db.begin() as conn:
-        queue.publish_world(conn, world_id=world_id, mode=mode, world_type="controlled",
+        queue.publish_world(conn, world_id=world_id, mode=mode, world_type=manifest["world_type"],
                             family_code=bundle.truth["mechanism_id"], generator_version=bundle.truth["generator_version"],
                             manifest=manifest, bundle_ref=ref, rule_version=EVALUATOR_VERSION)
     return world_id
@@ -289,7 +293,10 @@ def test_blind_cohort_seals_once_and_evolution_gets_disjoint_worlds(db, tmp_path
         report = client.get(f"/internal/agents/{agent}/history/{item['assignment_id']}").json()
         assert report["metrics"] is None and report["feedback"] is None
     assert group["metrics"]["n_worlds"] == 5 and group["status"] == "completed"
-    assert group["metrics"]["by_world_type"]["controlled"]["metrics"]["fpr"]["value"] is None
+    conditioned = group["metrics"]["by_world_type"]["controlled"]["metrics"]
+    for key in ("fpr", "tpr", "miss_rate", "precision", "brier_score", "recovery_pearson", "recovery_spearman"):
+        assert conditioned[key]["value"] is None and conditioned[key]["n_worlds"] is None
+        assert conditioned[key]["ci95"] is None and conditioned[key]["reason"]
     snapshot = group["metrics"]
     assert all(k not in json.dumps(snapshot) for k in ("has_target", "private_ref", "row_id", "paths", "oracle"))
     with db.connect() as c:
@@ -594,3 +601,74 @@ def test_lease_expiring_while_completion_waits_for_consent_rolls_back(db):
     assert replacement["id"] == job["id"] and replacement["lease_token"] != job["lease_token"]
     finish(replacement)
     assert research.call_tool(agent, "get_feedback", {"assignment_id": item["assignment_id"]})["mode"] == "training"
+
+
+def test_realistic_sealed_projection_over_mcp_and_owner_history(db):
+    from aw_api.main import create_app
+
+    configured = os.getenv("AW_MARKET_SOURCE")
+    market_source = Path(configured) if configured else ROOT / "data" / "pool_hourly_data.parquet"
+    if not configured and not market_source.is_file():
+        pytest.skip("Set AW_MARKET_SOURCE to the licensed hourly archive for the Realistic cohort test.")
+
+    # Every published declaration-by-label cell has at least five worlds.
+    agent, _, owner = make_agent(db)
+    found = set()
+    for family, count, declared_found in (("linear", 12, 7), ("null", 10, 5)):
+        for i in range(count):
+            wid = uuid5(NAMESPACE_URL, f"urn:alphaworlds:test:realistic-wire:{family}:{i}")
+            publish(db, "blind", family, market_source=market_source, world_id=wid)
+            if i < declared_found:
+                found.add(str(wid))
+    count = 22
+    with db.begin() as conn:
+        query(conn, "UPDATE research_controls SET cohort_size=:count", count=count)
+    predictor = {"kind": "expression", "expression": {"op": "feature", "name": "feature_00"}}
+    for _ in range(count):
+        item = world(agent, "blind", world_type="realistic")
+        decision = "found" if item["world_id"] in found else "not_found"
+        submit(agent, item, decision=decision, confidence_alpha=0.5, predictor=predictor)
+        finish(queue.claim_job())
+    batch_id = item["batch_id"]
+    with db.connect() as conn:
+        frozen = query(conn, "SELECT metrics FROM evaluation_batches WHERE id=:batch", batch=batch_id).scalar_one()
+    assert frozen["evaluator_version"] == EVALUATOR_VERSION
+    published = frozen["by_world_type"]["realistic"]["metrics"]
+    for key, expected, n in (("injected_claim_rate", 7/12, 12), ("uninjected_claim_rate", 0.5, 10)):
+        assert set(published[key]) == {"value", "n_worlds", "ci95", "reason"}
+        assert published[key]["value"] == pytest.approx(expected, abs=.001)
+        assert published[key]["n_worlds"] == n and published[key]["reason"] is None
+    mean = published["injected_recovery_pearson"]
+    assert isinstance(mean["value"], (int, float)) and mean["n_worlds"] == 12
+    assert mean["ci95"] is None and mean["reason"] is None
+
+    client, csrf = browser(db, owner)
+    owner_page = client.get(f"/internal/agents/{agent}/history")
+    owner_page.raise_for_status()
+    assert owner_page.json()["batches"][0]["metrics"] == frozen
+    credential = client.post(f"/internal/agents/{agent}/credentials", json={}, headers=csrf)
+    credential.raise_for_status()
+    headers = {"Accept": "application/json, text/event-stream", "Authorization": "Bearer " + credential.json()["token"]}
+    with TestClient(create_app(), base_url=ORIGIN) as mcp:
+        response = mcp.post("/mcp", headers=headers, json={
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": {"name": "get_evaluation", "arguments": {"batch_id": batch_id}},
+        })
+        response.raise_for_status()
+        result = response.json()["result"]
+    assert result["isError"] is False
+    assert result["structuredContent"]["data"]["metrics"] == frozen
+    assert json.loads(result["content"][0]["text"])["data"]["metrics"] == frozen
+
+    # Reuse the same fixture pool for a separate Agent with a rare observable submission group.
+    # Marginal label counts remain large while the joint disclosure criterion fails.
+    other, _, _ = make_agent(db)
+    for i in range(count):
+        item = world(other, "blind", world_type="realistic")
+        submit(other, item, decision="not_found", confidence_alpha=0.5, predictor=None if i == 0 else predictor)
+        finish(queue.claim_job())
+    withheld = research.call_tool(other, "get_evaluation", {"batch_id": item["batch_id"]})
+    conditioned = withheld["metrics"]["by_world_type"]["realistic"]["metrics"]
+    hidden = {"value": None, "n_worlds": None, "ci95": None, "reason": "insufficient_cohort_support"}
+    for key in ("injected_claim_rate", "uninjected_claim_rate", "injected_recovery_pearson", "injected_recovery_spearman"):
+        assert conditioned[key] == hidden

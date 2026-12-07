@@ -1,0 +1,78 @@
+#!/bin/bash
+# Run from the reviewed project bundle. Inputs are public keys. The existing SSH operator is named explicitly.
+set -euo pipefail
+umask 077
+[[ $EUID == 0 && $# == 3 && -s $1 && -s $2 ]] || { echo 'Usage: install backup-recipient.gpg pull-ed25519.pub ssh-operator' >&2; exit 2; }
+here=$(cd -- "$(dirname -- "$0")" && pwd)
+etc=/etc/alphaworlds-production
+base=/srv/alphaworlds-production
+bin=/usr/local/libexec/alphaworlds-production
+pgbin=/usr/lib/postgresql/17/bin
+[[ -x $pgbin/postgres && -x /usr/bin/rrsync ]]
+[[ $(awk 'END {print NR}' "$2") == 1 && $(cut -d' ' -f1 "$2") == ssh-ed25519 ]]
+ssh-keygen -lf "$2" >/dev/null
+[[ -d $etc ]] || install -d -m 0700 "$etc"
+exec 8>"$etc/.install.lock"
+flock -n 8
+if ! id awprodpg >/dev/null 2>&1; then
+    useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin awprodpg
+fi
+# The transfer identity can read only ciphertext and uses one forced read-only command.
+if ! id awprodpull >/dev/null 2>&1; then
+    useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin awprodpull
+fi
+install -d -m 0711 "$base"
+install -d -m 0755 "$bin"
+install -d -o root -g 10001 -m 0750 "$base/market" "$base/operator"
+install -d -o root -g awprodpull -m 0750 "$base/export" "$base/export/checkpoints" "$base/export/journal"
+install -d -o awprodpg -g awprodpg -m 0700 "$base/pgdata"
+install -d -m 0700 "$base/status" "$base/work"
+[[ -d $etc/runner ]] || install -d -m 0700 "$etc/runner"
+install -d -m 0700 "$base/backups" "$base/export/.pending"
+touch "$base/backups/.lock"
+chgrp 10001 "$base/backups/.lock"
+chmod 0640 "$base/backups/.lock"
+install -m 0755 "$here/export-readonly" "$here/install-pull-key" "$bin/"
+runuser -u "$3" -- "$bin/install-pull-key" < "$2"
+if [[ -e $etc/backup-recipient.gpg ]]; then cmp -s "$1" "$etc/backup-recipient.gpg"; else install -m 0644 "$1" "$etc/backup-recipient.gpg"; fi
+for f in backup monitor restore-drill snapshot.py r2-stream.py journal-checkpoint seal-erasure; do install -m 0755 "$here/$f" "$bin/$f"; done
+install -m 0644 "$here/references.sql" "$here/disaster-quarantine.sql" "$here/verify-files.py" "$bin/"
+install -m 0644 "$here/../compose/production.yml" "$etc/compose.yml"
+for unit in "$here"/systemd/*; do install -m 0644 "$unit" "/etc/systemd/system/$(basename "$unit")"; done
+if [[ ! -e $base/pgdata/PG_VERSION ]]; then
+    runuser -u awprodpg -- "$pgbin/initdb" --auth-local=peer --auth-host=scram-sha-256 --encoding=UTF8 --locale=C.UTF-8 --data-checksums -D "$base/pgdata" >/dev/null
+fi
+[[ $(cat "$base/pgdata/PG_VERSION") == 17 ]]
+for f in postgresql.conf pg_hba.conf; do install -m 0600 -o awprodpg -g awprodpg "$here/$f" "$base/pgdata/$f"; done
+systemctl daemon-reload
+systemctl enable --now alphaworlds-production-pg.service
+pg=(runuser -u awprodpg -- "$pgbin/psql" -Xq -v ON_ERROR_STOP=1 -h /run/alphaworlds-production-pg -p 18543)
+"${pg[@]}" -d postgres <<'SQL'
+SELECT format('CREATE ROLE %I LOGIN CONNECTION LIMIT %s',name,n) FROM
+  (VALUES ('aw_app',8),('aw_worker',4),('aw_migrate',1)) r(name,n)
+  WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname=name) \gexec
+SELECT 'CREATE DATABASE alphaworlds OWNER aw_migrate'
+  WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname='alphaworlds') \gexec
+REVOKE ALL ON DATABASE alphaworlds FROM PUBLIC;
+GRANT CONNECT ON DATABASE alphaworlds TO aw_app,aw_worker;
+SQL
+"${pg[@]}" -d alphaworlds <<'SQL'
+CREATE SCHEMA IF NOT EXISTS aw_ops AUTHORIZATION awprodpg;
+REVOKE ALL ON SCHEMA aw_ops FROM PUBLIC;
+CREATE TABLE IF NOT EXISTS aw_ops.recovery_marker(singleton boolean PRIMARY KEY CHECK(singleton), marker uuid NOT NULL);
+INSERT INTO aw_ops.recovery_marker VALUES(true,gen_random_uuid()) ON CONFLICT DO NOTHING;
+SQL
+for role in app worker migrate; do
+    dest="$etc/$role.env"
+    if [[ ! -e $dest ]]; then
+        pending=$(mktemp "$etc/.db-login.XXXXXXXX")
+        trap 'rm -f "$pending"' EXIT
+        password=$(openssl rand -hex 32)
+        printf 'DATABASE_URL=postgresql+psycopg://aw_%s:%s@/alphaworlds?host=/run/aw-pg&port=18543\n' "$role" "$password" > "$pending"
+        printf '%s\n%s\n' "$password" "$password" | setsid --wait "${pg[@]}" -d postgres -c "\\password aw_$role" >/dev/null
+        unset password
+        mv -T "$pending" "$dest"
+        trap - EXIT
+    fi
+done
+systemctl enable --now alphaworlds-production-monitor.timer alphaworlds-production-backup.timer

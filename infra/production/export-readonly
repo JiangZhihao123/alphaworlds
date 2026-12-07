@@ -1,0 +1,6 @@
+#!/bin/sh
+# Forced command. SSH never evaluates the supplied command string.
+set -eu
+exec /usr/bin/sudo -n -u awprodpull -- /usr/bin/env -i PATH=/usr/bin:/bin HOME=/nonexistent \
+    SSH_ORIGINAL_COMMAND="${SSH_ORIGINAL_COMMAND:?missing rsync request}" \
+    /usr/bin/rrsync -ro /srv/alphaworlds-production/export

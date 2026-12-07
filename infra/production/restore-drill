@@ -1,0 +1,49 @@
+#!/bin/bash
+# Separate offline PG17 installation, run as an unprivileged OS user. No access to a live cluster.
+set -euo pipefail
+umask 077
+[[ $EUID != 0 && $# == 2 && ( $1 == --exact || $1 == --disaster ) ]]
+input=$(cd -- "$2" && pwd)
+[[ -f $input/database.dump && -d $input/journal && -f $input/marker ]]
+here=$(cd -- "$(dirname -- "$0")" && pwd)
+pgbin=${PG17_BINDIR:-/usr/lib/postgresql/17/bin}
+[[ $("$pgbin/postgres" --version) == *" 17."* ]]
+root=$(mktemp -d /tmp/alphaworlds-production-drill.XXXXXXXX)
+cleanup() { "$pgbin/pg_ctl" -D "$root/db" -m immediate stop >/dev/null 2>&1 || true; rm -rf -- "$root"; }
+trap cleanup EXIT
+unset PGOPTIONS PGSERVICE PGHOSTADDR PGPASSWORD
+export PGHOST="$root" PGPORT=18543 PGUSER=awprodpg PGDATABASE=postgres
+"$pgbin/initdb" -D "$root/db" -U awprodpg --auth-local=trust --auth-host=reject --no-sync >/dev/null
+"$pgbin/pg_ctl" -D "$root/db" -l "$root/log" -o "-k $root -p 18543 -c listen_addresses='' -c shared_buffers=16MB -c unix_socket_permissions=0700" -w start >/dev/null
+pg=("$pgbin/psql" -XAtq -v ON_ERROR_STOP=1)
+"${pg[@]}" -c 'CREATE ROLE aw_app LOGIN' -c 'CREATE ROLE aw_worker LOGIN' -c 'CREATE ROLE aw_migrate LOGIN'
+"${pg[@]}" -c 'CREATE DATABASE alphaworlds OWNER aw_migrate'
+export PGDATABASE=alphaworlds
+"$pgbin/pg_restore" --single-transaction --exit-on-error -d alphaworlds "$input/database.dump"
+[[ $("${pg[@]}" -c 'SELECT marker FROM aw_ops.recovery_marker WHERE singleton') == "$(cat "$input/marker")" ]]
+[[ $("${pg[@]}" -c "SELECT has_schema_privilege('aw_app','aw_ops','usage') OR has_schema_privilege('aw_worker','aw_ops','usage')") == f ]]
+tables=$("${pg[@]}" -c "SELECT count(*) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog','information_schema')")
+printf 'PG17 restored marker and restricted grants; tables=%s\n' "$tables"
+"${pg[@]}" -f "$here/references.sql" > "$root/refs"
+python3 "$here/verify-files.py" "$input" "$root/refs"
+if [[ $1 == --disaster ]]; then
+    # aws and service credentials are discarded. Replay mutates only this restored copy of artifacts.
+    for record in "$input"/journal/*.json; do
+        [[ -f $record ]] || continue
+        request=$(basename "$record" .json)
+        env -i PATH="$PATH" PYTHONPATH="${PYTHONPATH:-}" AW_ENV=local AW_STORAGE=filesystem \
+            AW_PRIVATE_DIR="$input/private" AW_PREDICTOR_DIR="$input/predictors" \
+            DATABASE_URL="postgresql+psycopg://aw_migrate@/alphaworlds?host=$root&port=18543" \
+            "${AW_ERASURE_PYTHON:-python3}" -m aw_api.erase_account "$request" --journal "$input/journal" --restore
+    done
+    # Check replay removed the identity even for an entry newer than the checkpoint.
+    for record in "$input"/journal/*.json; do
+        [[ -f $record ]] || continue
+        user_id=$(python3 -c 'import json,sys,uuid;print(uuid.UUID(json.load(open(sys.argv[1]))["user_id"]))' "$record")
+        [[ $("${pg[@]}" -c "SELECT count(*) FROM users WHERE id='$user_id'") == 0 ]]
+    done
+    closed=$("${pg[@]}" -c "SELECT (SELECT count(*) FROM worlds WHERE mode='blind' AND NOT blind_reserved)||' worlds, '||(SELECT count(*) FROM comparison_draws WHERE NOT consumed)||' draws'")
+    # Require the actual global reservation schema. A missing migration aborts the disaster drill.
+    "${pg[@]}" -f "$here/disaster-quarantine.sql"
+    echo "Replayed independent journal; quarantined $closed; no pending requests or reusable restored blind inventory"
+fi

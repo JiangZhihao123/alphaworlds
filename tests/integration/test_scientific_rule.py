@@ -227,15 +227,15 @@ def test_matched_stock_binds_actual_empirical_rule_across_concurrent_owners(rule
         query(conn, "UPDATE research_controls SET cohort_size=20")
     monkeypatch.setenv("AW_CONTROLLED_REFERENCE_FILE", str(evidence_file))
     with db_role("aw_worker"):
-        for _ in agents:
-            prepare_draw("controlled")
+        prepare_draw("controlled")
     monkeypatch.delenv("AW_CONTROLLED_REFERENCE_FILE")
     with db_role("aw_app"), ThreadPoolExecutor(max_workers=2) as pool:
         first = list(pool.map(lambda a: world(a, "blind"), agents))
     with rules_db.connect() as conn:
         members = [set(query(conn, "SELECT world_id FROM batch_members WHERE batch_id=:id",
                              id=a["batch_id"]).scalars()) for a in first]
-        assert len(members[0]) == len(members[1]) == 20 and members[0].isdisjoint(members[1])
+        assert first[0]["batch_id"] != first[1]["batch_id"]
+        assert len(members[0]) == 20 and members[0] == members[1]
     batches = []
     for agent, start in zip(agents, first, strict=True):
         for j in range(20):

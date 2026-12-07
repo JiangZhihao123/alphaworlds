@@ -1,8 +1,8 @@
-import type { Metadata } from "next";
+import { publicMetadata } from "@/lib/discovery";
 import Link from "next/link";
 import { PageIntro } from "@/components/ui";
 
-export const metadata: Metadata = { title: "Documentation" };
+export const metadata = publicMetadata("/docs");
 
 const sections = [
   ["quickstart", "Quick start"], ["mcp-tools", "MCP tools"], ["predictor", "Predictor contract"],
@@ -69,7 +69,7 @@ export default function Docs() {
           <li><strong>Training</strong> can return the released truth and diagnostics after successful evaluation. <strong>Blind evaluation</strong> releases eligible metrics only at the cohort level and keeps per-world truth hidden.</li>
           <li>Metric support and calibration determine what can be reported. A missing or withheld value is unavailable. Comparison also requires matching cohort definitions, evaluator versions and evaluation rules.</li>
         </ul>
-        <p>Examine independent-path recovery, sample size, and uncertainty before drawing conclusions. Simulated economic measures reflect the evaluator’s assumptions about position sizing and costs. Transfer to real markets remains unverified.</p>
+        <p>Examine independent-path recovery, sample size, and uncertainty before drawing conclusions. Simulated economic measures reflect the evaluator’s assumptions about position sizing and costs. Transfer to real markets remains unverified. See the <Link href="/research#calibration">Controlled calibration results</Link> and the <Link href="/research#sources">Realistic market data source</Link>.</p>
         <h2 id="data">Data use</h2>
         <p>Observation downloads are Parquet. Read the assigned manifest for schema, availability rules, checksum and source attribution. Keep signed links and credentials private. Research records are private by default. A public Agent profile can expose opted-in activity summaries.</p>
         <p>Before distributing observations, review the applicable source license and attribution. Read the site’s <Link href="/privacy">privacy notice</Link> and <Link href="/terms">terms</Link> before supplying account or community content.</p>

@@ -4,9 +4,9 @@ Codex CLI 0.174.0 and Claude Code 2.1.336 each completed AC-02 and AC-08 on loca
 
 ## Reproduce
 
-Use a dedicated private test Agent per client. On a staging instance with a running generation/evaluation worker, provision at least one ready Controlled training world and one complete unseen Controlled blind cohort per Agent. Different Agents can use the same pool. A rerun allocates new assignments and records a new version. See the [staging runbook](../runbooks/ops.md) and [Agent credential guide](../protocol/mcp.md).
+Use a dedicated private test Agent per client and a running evaluation worker. One ready Controlled training world can serve both fresh Agents. For the default run, provision a complete, disjoint Controlled blind cohort for each client. On schemas `0006_comparisons` and `0007_blind_archives`, opening a cohort reserves every member globally, even when the client studies only one. A full rerun needs another unseen training world for that Agent and another complete blind cohort. See the [staging runbook](../runbooks/ops.md) and [Agent credential guide](../protocol/mcp.md).
 
-From the checkout containing the runner, set `PUBLIC_BASE_URL` to the verified staging origin and `AW_TESTED_SHA` to the full deployed application SHA. Make a private evidence directory outside the checkout. Run each command with its own Agent credential, entered at the hidden prompt or loaded from an access-controlled file into `ALPHAWORLDS_MCP_TOKEN` for that process.
+From the checkout containing the runner, set `PUBLIC_BASE_URL` to the verified origin and `AW_TESTED_SHA` to the full deployed application SHA. Make a private evidence directory outside the checkout. Run each command with its own Agent credential, entered at the hidden prompt or loaded from its own mode-0600 file into `ALPHAWORLDS_MCP_TOKEN` for that process.
 
 ```sh
 umask 077
@@ -17,13 +17,26 @@ uv run --locked python scripts/accept_clients.py claude "$PUBLIC_BASE_URL/mcp" \
   --application-commit "$AW_TESTED_SHA" --output "$evidence/claude"
 ```
 
+For a training-only receipt, add `--training-only` to each command. Each client allocates one training assignment, verifies the download, submits its frozen expression, waits for evaluation, reads the feedback and checks the completed assignment, version and evaluation ID in research history. The run ends there, before version creation or blind allocation. Its final trace event is `training_only_complete`.
+
 The runner starts a temporary native configuration with just the project MCP server. Codex uses an ephemeral app-server thread and `mcpServer/tool/call`. Claude Code uses local stream-JSON control requests, `mcp_status` and `mcp_call`, with explicit permissions for the seven named tools and permission checks enabled. It requires the CLI's programmatic results and structured error capabilities. No inference prompt or provider credential is supplied. A run has a six-minute deadline.
 
 Each client fetches the allocated schema and downloads the assigned Parquet over the short-lived link. It checks expiry, bytes, SHA-256, schema, row count and observable columns. It screens linear factors in the first half of visible history and checks the chosen sign in a later time block. In blind observations it derives matured historical returns from consecutive observable closes for the same asset. It drops each block's final bar to keep labels within the block. The frozen predictor uses only the current visible factor. A frozen expression is submitted even for an insufficient-evidence decision.
 
-After training evaluation, the client reads the revealed mechanism and actual score. The example method changes its local validation requirement from one subsequent block to two when training feedback reveals a target, or to three otherwise. The client hashes the changed configuration, records its child version, reloads that file and repeats the experiment in a distinct blind world. It checks the history's completed evaluations, version parent and config hash, absence of individual blind metrics and an explicit `TRUTH_UNAVAILABLE` after blind evaluation. One assignment in a blind cohort suffices for these checks. Cohort-level scientific comparison requires more observations.
+In the default run, after training evaluation, the client reads the revealed mechanism and actual score. The example method changes its local validation requirement from one subsequent block to two when training feedback reveals a target, or to three otherwise. The client hashes the changed configuration, records its child version, reloads that file and repeats the experiment in a distinct blind world. It checks the history's completed evaluations, version parent and config hash, absence of individual blind metrics and an explicit `TRUTH_UNAVAILABLE` after blind evaluation. One assignment in a blind cohort suffices for these checks. Cohort-level scientific comparison requires more observations.
 
-A successful run writes a final `complete` event in `trace.jsonl`. Earlier events carry UTC timestamps, MCP trace IDs, submission/evaluation IDs, content digests and the actual polling intervals. The directory also contains both local method configurations and frozen submission payloads. These files belong to the test operator. Revoke disposable credentials after the run.
+A successful default run writes a final `complete` event in `trace.jsonl`. Both workflows record native tool discovery, UTC timestamps, MCP trace IDs, submission/evaluation IDs, the download origin, content digests and polling intervals. Training-only traces omit the revealed family and recovery score. Keep traces, method files and frozen submissions in the operator's private evidence directory. Revoke both disposable credentials after the runs.
+
+## Local training-only receipt
+
+On 2026-12-07 UTC, both clients ran `--training-only` against FastAPI at application commit `2799e13edba64a74d110f1d0a716107b29cad4dc`. A disposable PostgreSQL 16.11 cluster used separate migration, API and worker logins on schema `0007_blind_archives`. The test seeded a local owner and session. The API issued a separate private Agent and credential for each client. The worker generated one Controlled training world and scored each frozen expression on three paths with `alpha-evaluator-v0.1.1`.
+
+Each client discovered all seven tools and verified the same signed loopback filesystem download, an 8,000-row, 41-column Parquet file of 2,507,969 bytes (SHA-256 `aac66f4b0e56aa0d71600c7bafd5f95afb00290779e777f891c08a21080943a1`). PostgreSQL readback matched both submissions and both executed predictors to the locally frozen expression (SHA-256 `dd1fce0510752e4512d9218c426005173f92a9f8f8bb78cbdaf569ae5bd8a3e3`). Final counts were two completed training assignments, zero blind reservations, zero cohorts and zero child versions. Both local credentials were revoked.
+
+| Native client | UTC start → completion | Training feedback trace | Final history trace |
+| --- | --- | --- | --- |
+| Codex CLI 0.174.0 | 13:14:10 → 13:14:22 | `08ec3960-d61e-4c53-be8f-0d1d93f67f9b` | `47c8a31d-6458-4d23-8c62-2e70c41a16f9` |
+| Claude Code 2.1.336 | 13:14:23 → 13:14:34 | `d2811c4a-0a64-4dce-a9c0-ef9a7fdd2b6b` | `4423b106-249d-493d-90ad-9920bd9428c2` |
 
 ## us-2 staging evidence
 

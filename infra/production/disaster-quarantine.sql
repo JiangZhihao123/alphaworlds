@@ -2,9 +2,9 @@
 BEGIN;
 DELETE FROM web_sessions;
 UPDATE agent_credentials SET revoked_at=clock_timestamp() WHERE revoked_at IS NULL;
--- A 0007 checkpoint predates native OAuth. A restored 0008 schema must contain its grant and consent tables.
+-- Native OAuth grants and pending consents are required in both current and 0008 checkpoints.
 DO $$ BEGIN
- IF EXISTS (SELECT FROM alembic_version WHERE version_num='0008_mcp_oauth')
+ IF EXISTS (SELECT FROM alembic_version WHERE version_num IN ('0008_mcp_oauth','0009_traffic'))
  OR to_regclass('public.mcp_oauth_requests') IS NOT NULL
  OR to_regclass('public.mcp_oauth_grants') IS NOT NULL
  OR to_regclass('public.mcp_oauth_spent_refresh') IS NOT NULL THEN

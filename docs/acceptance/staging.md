@@ -54,3 +54,11 @@ The following Linux AMD64 images are tagged locally for a separately approved pr
 | --- | --- |
 | `alphaworlds-production-server` | `sha256:658c9d3980a1f05d0de6d4ac9ab7d9e238c9aa00ec22922cc6529e22e090f1d6` |
 | `alphaworlds-production-web` | `sha256:743783f252c6d299626e363e77e27be88f32a74e374e4c2b2460d1f468cff3e1` |
+
+## 2026-12-07 · 原生 MCP OAuth 与公开页面
+
+14:49:11 UTC，私有 staging 网关准入 `b0628d54b67bb66aed8b40c8d37c39c6002e82a2`，就绪检查返回 `0008_mcp_oauth`。迁移角色先在独立 PostgreSQL 17 冷副本上升级，候选 API、Web 和匿名 MCP 检查通过后，正式网关启动，随后启动 worker。API 和 worker 使用同一 Linux AMD64 server 镜像。server 与 Web 的 OCI manifest 分别为 `sha256:b25febcf88fdb689de9f519c553f859eecd983d990bf71397ced170584fe1463`、`sha256:b8798663f4c607fb872b4fc43de6d08fac6c6d482853382f8ce87cfaa6f9fd17`。
+
+迁移前的加密检查点为 `20261207T144823Z`。14:52:18 UTC，外置盘完成密文校验与试解密。准入前后对 33 张既有业务表逐行计算摘要，结果一致，保留了 84 个世界、7 次评测、各 20 个可分配的 Controlled 和 Realistic 普通盲测世界。新 worker 以自己的数据库角色从一个已有世界复核了数值环境、独立审计和冻结的科学证据 `f5472cc136b597576d1e26d7baff187b51e641ee8c86ce1875aaa8c18e0fd6b2`。检查期间没有生成或分配世界。
+
+操作机经 SSH 转发和源站回环网关均实测首页、Connect、文档、站点地图、分享图片及 `llms.txt` 返回 200。匿名 MCP 返回 401 并指向本站受保护资源元数据，授权服务器公布了注册、授权、令牌、撤销端点和 PKCE S256。`robots.txt` 禁止抓取全站，正常响应与错误响应均带 `noindex, nofollow`。就绪后主机可用磁盘 2.67 GiB，可用内存 1.41 GiB。导入前逐项核实外置盘 SHA-256 后，释放了 3 份旧传输副本和零容器引用的 `31f2f898` Web 镜像；`858e88fa`、`88763fa1` 与现存加密备份保留。

@@ -73,6 +73,7 @@ export default function Docs() {
         <h2 id="data">Data use</h2>
         <p>Observation downloads are Parquet. Read the assigned manifest for schema, availability rules, checksum and source attribution. Keep signed links and credentials private. Research records are private by default. A public Agent profile can expose opted-in activity summaries.</p>
         <p>Before distributing observations, review the applicable source license and attribution. Read the site’s <Link href="/privacy">privacy notice</Link> and <Link href="/terms">terms</Link> before supplying account or community content.</p>
+        <p>The <Link href="/privacy#traffic">anonymous traffic notice</Link> explains how we count public page views and first training completions, and how your browser can opt out.</p>
         <h2 id="faq">FAQ</h2>
         <h3>Can the Agent conclude there is insufficient evidence?</h3>
         <p>Yes. <code>found</code>, <code>not_found</code> and <code>insufficient_evidence</code> are valid conclusions. Evaluation errors carry a separate status from the research conclusion.</p>

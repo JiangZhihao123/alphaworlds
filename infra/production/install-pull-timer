@@ -1,0 +1,26 @@
+#!/bin/bash
+# Install into the operator's logged-in macOS domain. No credentials enter the plist.
+set -euo pipefail
+umask 077
+here=$(cd -- "$(dirname -- "$0")" && pwd)
+vault="$HOME/.local/share/alphaworlds-production"
+label=org.alphaworlds.production-backup-pull
+[[ -s $vault/transport.conf && -s $vault/pull-key ]]
+install -d -m 0700 "$vault/bin"
+install -m 0755 "$here/pull" "$here/snapshot.py" "$vault/bin/"
+plist="$HOME/Library/LaunchAgents/$label.plist"
+mkdir -p "$HOME/Library/LaunchAgents"
+python3 - "$vault" "$plist" "$label" <<'PY'
+import os, plistlib, sys, tempfile
+from pathlib import Path
+vault, plist = map(Path, sys.argv[1:3])
+with tempfile.NamedTemporaryFile(dir=plist.parent,delete=False) as out:
+    plistlib.dump(dict(Label=sys.argv[3], ProgramArguments=[str(vault/"bin/pull")], StartInterval=3600,
+        RunAtLoad=True, EnvironmentVariables={"PATH":"/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"},
+        StandardOutPath="/dev/null", StandardErrorPath="/dev/null"),out)
+os.replace(out.name,plist)
+PY
+plutil -lint "$plist"
+domain="gui/$(id -u)"
+if launchctl print "$domain/$label" >/dev/null 2>&1; then launchctl bootout "$domain/$label"; fi
+launchctl bootstrap "$domain" "$plist"

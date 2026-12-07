@@ -1,0 +1,45 @@
+# Production recovery on us-2
+
+## Bootstrap and admission
+
+Use the operator Mac and its private vault at `~/.local/share/alphaworlds-production` (0700). Provision a dedicated GnuPG encryption key in the vault's `recovery-key` homedir and an Ed25519 export key named `pull-key`. Export the public OpenPGP key to `recipient.gpg`. Escrow the private recovery key using the operator's protected recovery-key procedure. Copy only the two public keys and the reviewed `infra/production` and `infra/compose/production.yml` sources to the server. Run as root:
+
+```sh
+infra/production/install recipient.gpg pull-key.pub noah
+```
+
+The installer starts a capped PG17 service on `/run/alphaworlds-production-pg`, port 18543. It creates separate SCRAM logins and 0600 database role files, installs the daily 04:00 UTC checkpoint and five-minute monitor timers, and atomically adds one forced-command line to the operator's existing authorized keys. The reader runs as `awprodpull` and can export only encrypted recovery data. Preserve existing operator and runner ACLs. A changed recovery public key requires an explicit rotation retaining old decryption capability.
+
+Supply a dedicated 0600 `backup-r2.env` under `/etc/alphaworlds-production` with a read-only token for exactly the three production buckets (`AWS_ENDPOINT_URL_S3`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`). Record the verified local server image ID (`sha256:…`) in `backup-image` and the approved erasure-capable image in `erasure-image`. The backup SDK container receives only the backup token and has no DB socket. Install the app, worker and migrator using [the production runbook](production.md).
+
+Write `YYYY-MM MAX_LIST MAX_GET MAX_GET_PER_CYCLE` to root-only `backup-budget`. Under the project lock initialize `/srv/alphaworlds-production/work/requests.sqlite` with the following schema, then insert the UTC month and already spent/reserved counts from the operator ledger. Preserve this database across deployments. Missing state or a new month requires reconciliation. Every attempted cycle reserves three LISTs and the maximum GET allowance before networking. Each bucket currently permits up to 1,000 keys in a single inventory page. Each backup permits up to 256 MiB of new artifact bytes. Increase capacity and revisit these bounds against observed usage before admitting a workload that can exceed them.
+
+```sql
+CREATE TABLE usage(month text PRIMARY KEY, lists integer NOT NULL, gets integer NOT NULL);
+```
+
+The database dump and its expected object digests share a PostgreSQL snapshot. Immutable R2 versions use conditional GETs and SHA-256. Prior ciphertext can be hard-linked into a new self-contained checkpoint after verifying its digest. Required observations, truth indices, their child paths, predictors, reports and registered calibration evidence must resolve. Failed backups publish no new checkpoint. Market and operator input files are included. Keep erasure, GC, offline imports, changes to operator inputs and destructive maintenance under `/srv/alphaworlds-production/backups/.lock`. Install `prepare-cleanup <reviewed-infra/ops-dir>` using the application release. It installs the production-specific preview service, derives only the three documented maintenance pairs into 0600 storage, and leaves the timer inactive. Use `cleanup-budget` for its independent monthly allocation.
+
+Configure `$vault/transport.conf` with the verified us-2 hostname, port and proxy settings, using the operator's known-hosts database and only the dedicated pull identity. On the Mac run `infra/production/pull` and `infra/production/install-pull-timer`. The LaunchAgent retrieves new checkpoints and sealed erasure records hourly while the Mac, user session and SSH route are available. Check `$vault/pull-status` and the newest **off-host** stamp. A successful server timer alone does not establish the 24-hour RPO. Check `status/monitor` and the production services' journals on us-2. Create `/srv/alphaworlds-production/status/admitted` only after app admission to activate the additional HTTP, worker and full-checkpoint checks. Both locations expire dated checkpoints after 14 days when their scheduled tasks run. Reconcile expiry when an offline location returns.
+
+## Erasure and restore
+
+Before processing an authorized pending request, run `seal-erasure <request UUID>` on the host. It reads that request under the migration role, seals the scoped journal entry and returns the ciphertext checksum. Run the independent Mac pull, compare its copy's checksum with this receipt, and decrypt that record into a fresh private tmpfs journal for the existing [erasure command](account-erasure.md). Under the same backup lock the command checks the record against the current pending request before any removal. Do not proceed after a missing receipt or inventory mismatch. Dispose of the decrypted journal after the operation. Keep pending entries. Remove a completed record from both encrypted journals only after confirming the request is complete, every pre-erasure checkpoint has expired in **all** locations and all temporary restores have been destroyed. The puller retains independent entries even if the source reverts.
+
+On the operator workstation set a private umask and use a fresh directory on protected storage. Unpack the selected checkpoint with the **latest independent** journal.
+
+```sh
+umask 077
+python3 infra/production/unpack.py "$vault/checkpoints/$stamp" "$vault/journal" "$vault/recovery-key" "$unused_directory"
+```
+
+Move the private directory over the operator-controlled transport to an offline PG17 drill machine. As a non-root user run `infra/production/restore-drill --exact "$unused_directory"`. It restores into a fresh, socket-only cluster, verifies the marker, privileges and database-to-object hashes and discards that cluster. For a loss-window rehearsal use a **separate working copy** and `--disaster` with the approved erasure module on `PYTHONPATH` and its Python in `AW_ERASURE_PYTHON`. Replay never receives production storage credentials. Remove temporary plaintext copies after verification.
+
+For an actual disaster, retain the restored DB and isolated artifact copy on a clean target with new service credentials and closed ingress. Apply the same checks and replay each journal record against that target. Reconcile pending source requests. If the latest independent journal cannot be established, keep the recovered app offline. If reservations after the checkpoint may have been lost, execute `infra/production/disaster-quarantine.sql` **only in the isolated restored database** after reaching the fenced schema. It consumes all restored blind worlds and comparison draws and rejects pending erasures. Generate fresh blind inventory with the qualified release and verify DB/objects, grants, runner, privacy and health before admission. A quiesced rollback with proven uninterrupted fencing and an exact non-admitted drill preserve the original allocations.
+
+## Verified 2026-12-07 UTC
+
+- Real us-2, PostgreSQL 17, application image revision `31f2f898caa410bfc50f981c05a815cc446ca518`. All three restricted logins authenticated on the production Unix socket at schema `0007_blind_archives`. The api/worker private-schema and session-table grants matched their roles. The scoped transfer key pulled ciphertext and denied shell, upload and out-of-root requests. Ordinary operator SSH remained available.
+- `20261207T112605Z` recovered the bootstrap database and a private R2 canary (84 bytes, SHA-256 `ca7c5473111d55b93da8a1a11e7124c946bff7e8eaccc53117a964f310b86c7e`). `20261207T113138Z` restored the migrated 35 tables and reused the canary with zero GETs. Its owner verified removal of the source marker. An earlier incremental attempt hit separate systemd bind mounts and did not publish. Pending files now reside on the export mount.
+- `20261207T113434Z` restored real production Controlled training world `2b4b28d6-e7b2-42b4-881f-561d222b19d5`, evaluator `alpha-evaluator-v0.1.1`, from an encrypted Mac checkpoint into a fresh isolated PG17 cluster. All five private R2 objects were recovered and all six DB/index references matched, including the 2,505,808-byte observation and three private path hashes. The production database had zero user records in this drill. A subsequent checkpoint at `20261207T113851Z` verified and reused all five ciphertext objects with three LISTs and zero GETs. A separate seeded recovery clone preserved exact state in ordinary mode, then replayed one newer erasure, removed its private report and unshared predictor, closed one blind world and consumed one comparison draw.
+- Initial host headroom was 3,806 MiB disk and 1,868 MiB available RAM. After the real backup, disk free was 3,385,303,040 bytes (96% used), available RAM 1,808 MiB and free swap 0. The live monitor raised `disk_over_80pct`. PGDATA occupied 66,889,367 bytes. The probe worker was stopped after the private runner and training checks. Production GC preview used five of the independent 60 December requests and deleted zero objects. Recheck host capacity and monthly R2 usage/budget before public admission.

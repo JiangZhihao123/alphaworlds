@@ -1,0 +1,83 @@
+name: alphaworlds-production
+x-service: &service
+  init: true
+  read_only: true
+  security_opt: [no-new-privileges:true]
+  cap_drop: [ALL]
+  pids_limit: 64
+  tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=24m,mode=1777"]
+  logging:
+    driver: local
+    options: {max-size: "2m", max-file: "2"}
+  pull_policy: never
+x-server: &server
+  <<: *service
+  image: alphaworlds-production-server:${AW_PROD_RELEASE:?missing reviewed image revision}
+  user: "10001:10001"
+x-config: &config
+  AW_ENV: production
+  AW_STORAGE: r2
+  AW_R2_ENDPOINT: https://${AW_R2_ACCOUNT_ID:?missing R2 account ID}.r2.cloudflarestorage.com
+  PUBLIC_BASE_URL: https://${AW_PROD_HOST:?missing approved canonical hostname}
+  AW_R2_OBSERVATION_BUCKET: alphaworlds-prod-observations
+  AW_R2_PREDICTOR_BUCKET: alphaworlds-prod-predictors
+services:
+  api:
+    <<: *server
+    cpus: 0.50
+    mem_limit: 384m
+    restart: unless-stopped
+    env_file: [/etc/alphaworlds-production/app.env]
+    environment: *config
+    volumes: ["/run/alphaworlds-production-pg:/run/aw-pg:ro"]
+    ports: ["127.0.0.1:18541:8000"]
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3).read()"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+  web:
+    <<: *service
+    image: alphaworlds-production-web:${AW_PROD_RELEASE:?missing reviewed image revision}
+    cpus: 0.30
+    mem_limit: 224m
+    restart: unless-stopped
+    environment: {INTERNAL_API_URL: "http://api:8000"}
+    ports: ["127.0.0.1:18542:3000"]
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/',{signal:AbortSignal.timeout(3000)}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+  worker:
+    <<: *server
+    profiles: [worker]
+    cpus: 0.50
+    mem_limit: 640m
+    restart: unless-stopped
+    networks: [worker_egress]
+    env_file: [/etc/alphaworlds-production/worker.env]
+    environment:
+      <<: *config
+      AW_R2_PRIVATE_BUCKET: alphaworlds-prod-private
+      AW_MARKET_SOURCE: /var/lib/alphaworlds/market/pool_hourly_data.parquet
+      AW_SANDBOX_KEY: /run/aw-runner/broker
+      AW_SANDBOX_KNOWN_HOSTS: /run/aw-runner/known_hosts
+    volumes:
+      - /run/alphaworlds-production-pg:/run/aw-pg:ro
+      - /srv/alphaworlds-production/market:/var/lib/alphaworlds/market:ro
+      - /srv/alphaworlds-production/operator:/run/aw-operator:ro
+      - /etc/alphaworlds-production/runner:/run/aw-runner:ro
+    command: [python, -m, aw_api.worker]
+  migrate:
+    <<: *server
+    profiles: [ops]
+    cpus: 0.50
+    mem_limit: 256m
+    env_file: [/etc/alphaworlds-production/migrate.env]
+    environment: {AW_ENV: production}
+    volumes: ["/run/alphaworlds-production-pg:/run/aw-pg:ro"]
+    network_mode: none
+    command: [alembic, upgrade, head]
+networks:
+  worker_egress: {}

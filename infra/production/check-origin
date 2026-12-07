@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+"""First installation preflight. Emit only a validated vhost; never install or reload."""
+import argparse
+import ipaddress
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+
+def run(*args):
+    result = subprocess.run(args, capture_output=True, text=True)
+    if result.returncode:
+        sys.exit(f"{args[0]} failed (exit {result.returncode}). Check locally before continuing.")
+    return result.stdout
+
+
+def dns(name, kind):
+    answer = run("dig", "+time=3", "+tries=1", "+noall", "+comments", "+answer", name, kind)
+    if "status: NOERROR," not in answer:
+        sys.exit(f"DNS {kind} lookup for {name} failed.")
+    rows = [line.split(None, 4) for line in answer.splitlines() if line and not line.startswith(";")]
+    if any(len(row) != 5 or row[0].lower() != name + "." or row[3] != kind for row in rows):
+        sys.exit(f"Expected direct {kind} records for {name}.")
+    return {row[4].strip('"') for row in rows}
+
+
+def preflight(host, proof, addresses):
+    if len(host) > 253 or not re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", host):
+        sys.exit("Supply the approved lowercase DNS hostname only.")
+    if not re.fullmatch(r"[0-9a-f]{32}", proof):
+        sys.exit("Use a fresh 128-bit hexadecimal DNS challenge.")
+    if "alphaworlds=" + proof not in dns("_alphaworlds-deploy." + host, "TXT"):
+        sys.exit("Project DNS ownership challenge did not match.")
+    actual = {ipaddress.ip_address(ip) for kind in ("A", "AAAA") for ip in dns(host, kind)}
+    if actual != set(addresses):
+        sys.exit("Public DNS differs from the approved origin address set.")
+    enabled = Path("/etc/nginx/sites-enabled")
+    name = "alphaworlds-production.conf"
+    if not enabled.is_dir() or os.path.lexists(enabled / name):
+        sys.exit("Expected a fresh project vhost in the existing sites-enabled layout.")
+    existing = run("nginx", "-T")
+    # Refuse wildcard or regex claims that need owner review. Treat dynamic names
+    # conservatively. Inspect in memory; nginx -T may include other projects' settings.
+    existing = re.sub(r"^\s*#.*$|(?<=\s)#.*$", "", existing, flags=re.M)
+    for names in re.findall(r"(?:^|[;{}])\s*server_name\s+([^;]+);", existing, re.M):
+        for token in names.lower().split():
+            token = token.strip("\"'").rstrip(".")
+            suffix = token.removeprefix("*").lstrip(".")
+            if (token == host or token.startswith(("~", "$"))
+                    or token.startswith(("*.", ".")) and (host == suffix or host.endswith("." + suffix))
+                    or token.endswith(".*") and host.startswith(token[:-1])):
+                sys.exit("An existing Nginx server name could claim this origin. Resolve ownership first.")
+    cert = Path("/etc/letsencrypt/live") / host / "fullchain.pem"
+    run("openssl", "x509", "-in", str(cert), "-noout", "-checkend", "0")
+    # openssl x509 -checkhost may exit zero even on a mismatch.
+    if "does match certificate" not in run("openssl", "x509", "-in", str(cert), "-noout", "-checkhost", host):
+        sys.exit("The existing TLS certificate does not match the hostname.")
+    candidate = Path(__file__).with_name("vhost.conf.in").read_text().replace("@HOST@", host)
+    with tempfile.TemporaryDirectory(prefix="aw-vhost-") as temp:
+        shadow = Path(temp) / "sites-enabled"
+        shutil.copytree(enabled, shadow, symlinks=True)
+        (shadow / name).write_text(candidate)
+        # Bind only in this child mount namespace. Existing relative site symlinks
+        # resolve at their original paths. No shared config file or service is changed.
+        result = subprocess.run([
+            "unshare", "--mount", "--propagation", "private", "--", "sh", "-ec",
+            'mount --bind "$1" /etc/nginx/sites-enabled; exec nginx -T', "check-origin", str(shadow)
+        ], capture_output=True, text=True)
+        if (result.returncode or "[warn]" in result.stderr or
+                f"# configuration file {enabled / name}:" not in result.stdout):
+            sys.exit("Candidate failed the full Nginx config test, raised a warning, or was not included.")
+    sys.stdout.write(candidate)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("hostname")
+    parser.add_argument("proof", help="fresh TXT challenge, e.g. output of openssl rand -hex 16")
+    parser.add_argument("address", type=ipaddress.ip_address, nargs="+")
+    args = parser.parse_args()
+    preflight(args.hostname, args.proof, args.address)

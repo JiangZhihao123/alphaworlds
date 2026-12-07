@@ -48,6 +48,8 @@ export AW_RELEASE="$(cat /srv/alphaworlds-staging/status/deployed)"
 docker compose --env-file /etc/alphaworlds-staging/ids.env -f /etc/alphaworlds-staging/compose.yml run --rm --no-deps worker python -m aw_api.generate --mode training --world-type controlled --count 1
 ```
 
+普通盲测世界跨账户只分配一次。配置好本版本的校准证据后，运维调度器可对 `controlled` 和 `realistic` 分别定期运行 `python -m aw_api.generate --world-type <类型> --fill-blind-pool <项目世界总量上限>`。命令检查已就绪、正在生成、已保留以及匹配批次的库存，只补足一个普通盲测批次。全局暂停时不入队，达到项目总量上限时返回实际库存。依据当前数据库、对象空间和请求额度设置上限。预注册的版本比较批次使用 [研究协议](../protocol/research.md) 中单独的配置和生成命令。
+
 本流程为单应用实例预留短维护窗口。启动前须有至少 1 GiB 可用内存，以及两倍项目 PGDATA 体积之外的 2 GiB 可用空间。保持项目 PGDATA 自包含，排空旧 evaluator 的活动任务并停掉独立生成、管理及删除作业。保留最近成功镜像。发布工具自行获取发布锁；不要套第二层同一把锁。提前把该版本的 `AW_CONTROLLED_REFERENCE_FILE` 写入 root-only `/etc/alphaworlds-staging/releases/<完整 SHA>/worker.env`，使用同目录临时文件和原子 rename。回滚会重新读取旧 SHA 的配置。已有基础 worker.env 的同名值若专属于某个版本，须先移到该已部署 SHA 的配置下。当前单版本部署在候选库检查活动评测 job 的 evaluator；有不匹配任务即恢复旧版本，闲置的历史 open cohort 只计数。
 
 候选迁移或 smoke 失败时，脚本关闭独立候选，丢弃未对用户开放的副本，按旧 SHA 在原库重新启动并做真实网关 smoke，再启用旧 worker。首次部署失败时仅恢复原项目数据库。原库的数据库标识、业务行、科学绑定、权限和对象均保留。已有活动之后需要回退应用时，目标镜像必须通过当前库克隆的 Alembic 升级和精确 schema 就绪检查；需要更改旧行为时走保留现有数据的向前修复版本。

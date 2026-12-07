@@ -12,14 +12,15 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
+from starlette.datastructures import MutableHeaders
 
-from . import identity, research, storage
+from . import identity, mcp_consent, research, storage
 from .db import get_engine
 from .errors import ServiceError
 from .mcp_server import create_mcp
 
 
-SCHEMA_HEAD = "0007_blind_archives"
+SCHEMA_HEAD = "0008_mcp_oauth"
 logger = logging.getLogger("uvicorn.error")
 STATUS = {
     "UNAUTHORIZED": 401, "FORBIDDEN": 403, "NOT_FOUND": 404, "VALIDATION_ERROR": 422,
@@ -57,8 +58,15 @@ class ResponsePolicy:
                 status = message["status"]
                 headers = message.setdefault("headers", [])
                 headers.extend([(b"x-request-id", trace.encode()), (b"x-content-type-options", b"nosniff"),
-                                (b"referrer-policy", b"no-referrer")])
-                if not any(name.lower() == b"cache-control" for name, _ in headers):
+                                (b"x-robots-tag", b"noindex")])
+                policy = MutableHeaders(scope=message)
+                # Native HTML form POSTs need a same-origin Origin header for the session CSRF check.
+                policy["Referrer-Policy"] = (
+                    "same-origin" if scope["path"] == "/oauth/consent" and scope["method"] == "GET" else "no-referrer"
+                )
+                if scope["path"] == "/oauth/consent":
+                    policy["Cache-Control"] = "private, no-store"
+                elif not any(name.lower() == b"cache-control" for name, _ in headers):
                     headers.append((b"cache-control", b"private, no-store"))
             await send(message)
 
@@ -97,6 +105,7 @@ def create_app() -> FastAPI:
                   docs_url=None, redoc_url=None, openapi_url=None, redirect_slashes=False)
     app.add_middleware(ResponsePolicy)
     app.router.routes.extend(transport.routes)
+    app.include_router(mcp_consent.router)
     app.include_router(identity.router)
     app.include_router(research.router)
     app.include_router(storage.router)

@@ -231,7 +231,8 @@ async def test_http_auth_protocol_and_authority(endpoint, agents, caplog):
             denied = await client.post(endpoint, headers=credential, json=seed)
             assert denied.status_code == 401
             assert denied.headers["www-authenticate"].startswith("Bearer ")
-            assert "resource_metadata" not in denied.headers["www-authenticate"]
+            origin = endpoint.removesuffix("/mcp")
+            assert f'resource_metadata="{origin}/.well-known/oauth-protected-resource/mcp"' in denied.headers["www-authenticate"]
             assert denied.headers["cache-control"] == "no-store"
 
         auth = {"Authorization": f"Bearer {agents[0].token}"}
@@ -265,4 +266,8 @@ async def test_http_auth_protocol_and_authority(endpoint, agents, caplog):
         )
         assert oversized.status_code == 413
         assert (await client.get(endpoint, headers=auth)).status_code == 405
-        assert (await client.get(control_origin + "/.well-known/oauth-protected-resource/mcp")).status_code == 404
+        metadata = await client.get(control_origin + "/.well-known/oauth-protected-resource/mcp")
+        assert metadata.status_code == 200
+        assert metadata.json()["resource"] == endpoint
+        assert metadata.json()["authorization_servers"] == [control_origin + "/"]
+        assert (await client.get(control_origin + "/.well-known/oauth-protected-resource/unknown")).status_code == 404

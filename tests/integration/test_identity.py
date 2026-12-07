@@ -14,6 +14,9 @@ import httpx
 import pytest
 from alembic import command
 from alembic.config import Config
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
+from alembic.script import ScriptDirectory
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
@@ -49,6 +52,9 @@ def identity_db():
             get_engine.cache_clear()
             config = Config(str(Path(__file__).resolve().parents[2] / "alembic.ini"))
             command.upgrade(config, "0001_identity")
+            # This isolated schema exercises just the identity migrations. OAuth conformance uses the full head.
+            with get_engine().begin() as conn, Operations.context(MigrationContext.configure(conn)):
+                ScriptDirectory.from_config(config).get_revision("0008_mcp_oauth").module.upgrade()
             try:
                 yield get_engine()
             finally:
@@ -245,6 +251,7 @@ def test_csrf_and_object_ownership_with_separate_revocable_credentials(app):
     assert authenticate_agent_credential(another["token"]).scopes == {"research:read", "research:write"}
     metadata = alice.get(first_path + "/credentials").json()["items"][0]
     assert metadata["id"] == read_credential["id"] and metadata["last_used_at"] is not None
+    assert metadata["oauth_client_name"] is None
     assert not {"token", "token_digest"} & metadata.keys()
     anonymous = browser(app)
     assert anonymous.get(endpoint, headers={"Authorization": "Bearer " + read_credential["token"]}).status_code == 401

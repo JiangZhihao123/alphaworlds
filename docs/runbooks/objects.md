@@ -2,9 +2,9 @@
 
 ## Provisioning status
 
-On 2026-12-07 the existing Wrangler session could list buckets. The project inventory had no AlphaWorlds buckets. Wrangler 4.42.2 exposed neither an account billing usage command nor an API-token issuance scope in its OAuth permission list. Account-wide free headroom could not be verified. No production buckets or credentials were created. The R2 data-plane and permission checks below are pending.
+The three private Standard buckets and five service credentials passed the live checks on 2026-12-07. On us-2 the API and worker R2 environments are stored separately in `/etc/alphaworlds-production/r2-app.env` and `r2-worker.env`. The independent recovery credential in `backup-r2.env` has Object Read Only for exactly these three buckets. All three files are owned by root with mode 0600.
 
-**Next operator action:** Open **Billable Usage** for the current R2 billing period. Read the account's *total usage* for Standard storage in GB-month, Class A and Class B requests and the data's as-of time. Check the bucket count in R2 Overview. Return just those figures and the period, or resume provisioning from that dashboard. [Cloudflare Billing](https://dash.cloudflare.com/?to=/:account/billing) · [R2 Overview](https://dash.cloudflare.com/?to=/:account/r2/overview)
+Recheck the current account-wide Standard storage, Class A and Class B totals and the bucket count before further provisioning. See the [acceptance record](../acceptance/r2.md), [Cloudflare Billable Usage](https://dash.cloudflare.com/?to=/:account/billing/billable-usage) and [R2 Overview](https://dash.cloudflare.com/?to=/:account/r2/overview).
 
 ## Buckets
 
@@ -41,7 +41,7 @@ MCP assignment authorization precedes issuing the 900-second GET. Only hand the 
 
 ## Live proof
 
-After the usage and visibility checks, run the commands from the repository root in fresh processes with the indicated role's production secret environment. Use the locked project Python and export `PYTHONPATH=apps/server` and `AWS_MAX_ATTEMPTS=1` to bound the check's requests. One successful run issues three marker writes, two conditional write denial checks, up to 24 reads (including negative checks and cleanup) and three deletes. Provisioning and visibility checks are additional. Generate one fresh UUID with `python -c 'import uuid; print(uuid.uuid4())'` and set `SMOKE_UUID` to that same non-secret value in both sessions. Keep SDK and HTTP debug logging off.
+After the usage and visibility checks, run the commands from the repository root in fresh processes with the indicated role's production secret environment. Use the locked project Python and export `PYTHONPATH=apps/server` and `AWS_MAX_ATTEMPTS=1` to bound the check's requests. One successful run issues three marker writes, twelve conditional write denial checks, up to 24 reads (including negative checks and cleanup) and three deletes. Provisioning and visibility checks are additional. Generate one fresh UUID with `python -c 'import uuid; print(uuid.uuid4())'` and set `SMOKE_UUID` to that same non-secret value in both sessions. Keep SDK and HTTP debug logging off.
 
 ```sh
 # Trusted worker environment
@@ -52,7 +52,7 @@ python scripts/verify_r2.py app "$SMOKE_UUID"
 python scripts/verify_r2.py worker "$SMOKE_UUID"
 ```
 
-The worker seeds disposable observation and private markers under keys derived from the smoke UUID. The API must download the signed observation with matching bytes and a no-store cache policy, see the unsigned request denied, and save a uniquely hashed predictor. The worker must read that predictor. Each of the five credentials must receive S3 `403 AccessDenied` reading both other buckets' existing markers. Both read-only credentials must receive the same denial on a conditional write to their own marker. A missing object, bad signature, timeout or precondition failure fails the check. The procedure never executes a predictor or registers a world in the database.
+The worker seeds disposable observation and private markers under keys derived from the smoke UUID. The API must download the signed observation with matching bytes and a no-store cache policy, see the unsigned request denied, and save a uniquely hashed predictor. The worker must read that predictor. An unsigned GET must yield an S3 authorization error: HTTP 403 with code `AccessDenied`, or HTTP 400 with code `InvalidArgument` and message exactly `Authorization`, as observed at the default R2 S3 endpoint. Each of the five credentials must receive S3 `403 AccessDenied` when reading or attempting a conditional write to each of the other buckets’ existing markers. Both read-only credentials must receive the same denial on a conditional write to their own marker. A missing object, bad signature, timeout or precondition failure fails the check. The procedure never executes a predictor or registers a world in the database.
 
 Run both cleanup phases even after a partial failure, using the **same** UUID. Cleanup verifies marker contents before deletion and checks for absence afterward.
 

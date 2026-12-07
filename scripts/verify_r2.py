@@ -5,6 +5,7 @@ import os
 import re
 import sys
 from uuid import NAMESPACE_URL, UUID, uuid5
+from xml.etree import ElementTree
 
 import httpx
 from botocore.exceptions import ClientError
@@ -39,6 +40,20 @@ def require_denial(operation):
     if "Body" in response:
         response["Body"].close()
     raise CheckFailed("Unexpected access to a smoke object")
+
+
+def require_unsigned_denial(response):
+    require(response.status_code in (400, 403), "Unsigned GET was not denied")
+    try:
+        error = ElementTree.fromstring(response.content)
+    except ElementTree.ParseError:
+        raise CheckFailed("Unsigned GET did not return an S3 error") from None
+    code = error.findtext("Code")
+    require(error.tag == "Error" and (
+        (response.status_code == 403 and code == "AccessDenied")
+        or (response.status_code == 400 and code == "InvalidArgument"
+            and error.findtext("Message") == "Authorization")
+    ), "Unsigned GET did not return an authorization error")
 
 
 def read_marker(role, key):
@@ -95,8 +110,7 @@ def verify(phase, smoke_uuid):
                 "Signed GET failed content verification")
         require("no-store" in response.headers.get("cache-control", "").lower(),
                 "Observation cache policy missing")
-        require(httpx.get(url.partition("?")[0], follow_redirects=False, timeout=15).status_code == 403,
-                "Unsigned GET did not return 403")
+        require_unsigned_denial(httpx.get(url.partition("?")[0], follow_redirects=False, timeout=15))
         require(storage.save_predictor(predictor) == checksum, "Predictor digest mismatch")
     else:
         require(storage.json_bytes(storage.load_predictor(checksum)) == predictor,
@@ -108,6 +122,8 @@ def verify(phase, smoke_uuid):
         client = storage._r2_client(role)
         for target in BUCKETS.keys() - {role}:
             require_denial(lambda: client.get_object(Bucket=BUCKETS[target], Key=keys[target]))
+            require_denial(lambda: client.put_object(
+                Bucket=BUCKETS[target], Key=keys[target], Body=b"", IfNoneMatch="*"))
     readonly = "observation" if is_app else "predictor"
     require_denial(lambda: storage._r2_client(readonly).put_object(
         Bucket=BUCKETS[readonly], Key=keys[readonly], Body=b"", IfNoneMatch="*"))

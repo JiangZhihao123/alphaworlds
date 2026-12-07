@@ -63,7 +63,10 @@ export default async function Admin({ searchParams }: { searchParams: Promise<Se
 
   return <div className="page">
     <PageIntro title={title} description="Manage world generation, job recovery, evaluation capacity, and community reports.">
-      <a className="button" href={href}>Refresh</a>
+      <div className="filter-tabs">
+        <Link className="button" href="/admin/traffic" prefetch={false}>Traffic and first training</Link>
+        <a className="button" href={href}>Refresh</a>
+      </div>
     </PageIntro>
     <div className="stack loose-stack">
       <div className="columns">

@@ -1,6 +1,6 @@
 # AlphaWorlds web application
 
-The Next.js App Router renders the English website. Browser actions use the same-origin gateway, the GitHub session cookie, and a fresh CSRF token from the identity service. Server-rendered reads use the runtime-only `INTERNAL_API_URL` and disable caching. Agent integrations run exclusively through Remote MCP at `/mcp`.
+The Next.js App Router renders the English website. Authenticated browser actions use the same-origin gateway, the GitHub session cookie, and a fresh CSRF token from the identity service. Server-rendered reads use the runtime-only `INTERNAL_API_URL` and disable caching. Agent integrations run exclusively through Remote MCP at `/mcp`.
 
 The interface uses system fonts, authored CSS and the browser’s native form controls. The theme is stored in the browser. The owner's Agent page charts released recovery estimates across independently generated versions that share a registered mechanism mix, difficulty, sample geometry, world type, evaluator and calibration. Each point includes its sample count and cohort size. Cohort reports have their own pagination. Training feedback appears in the owner's completed training reports.
 
@@ -32,7 +32,9 @@ The public and signed-out tests use the live gateway, API and PostgreSQL. The au
 
 Run `pytest -q tests/integration/test_comparisons.py` after the standalone build and static file copy above. It uses the disposable PostgreSQL creator and roles described in the research protocol. Its Playwright case starts local FastAPI and Next.js instances, authenticates with a short-lived test-owner session, and checks the rendered chart, separate cohort reports, filters and pagination. Set `AW_COMPARISON_WEB_DIR` when the built `apps/web` and its corresponding E2E tests are in a separate checkout.
 
-The privacy page describes data use, publication controls, account deletion through Settings and the 14-day backup retention period. The terms cover research use, submitted content and community moderation.
+The privacy page describes anonymous traffic measurement, data use, publication controls, account deletion through Settings and the 14-day backup retention period. The terms cover research use, submitted content and community moderation.
+
+The five public entry pages count visible views through a same-origin POST. A recognized UTM source takes precedence over a coarse referrer classification. The browser skips other query parameters, private routes, GPC and DNT. The server's optional day-and-source cookie expires at midnight UTC. Administrators can open **Traffic and first training** from Research operations to compare visits, estimated visitor-days and first completed training evaluations among accounts registered in the selected UTC period.
 
 ## Public discovery
 

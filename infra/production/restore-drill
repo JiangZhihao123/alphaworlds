@@ -43,7 +43,7 @@ if [[ $1 == --disaster ]]; then
         [[ $("${pg[@]}" -c "SELECT count(*) FROM users WHERE id='$user_id'") == 0 ]]
     done
     closed=$("${pg[@]}" -c "SELECT (SELECT count(*) FROM worlds WHERE mode='blind' AND NOT blind_reserved)||' worlds, '||(SELECT count(*) FROM comparison_draws WHERE NOT consumed)||' draws'")
-    # Require the actual global reservation schema. A missing migration aborts the disaster drill.
+    # Fence the entire restored pool, including previously shareable worlds.
     "${pg[@]}" -f "$here/disaster-quarantine.sql"
     # This mode consumes only the unlocked intake copy. The retained vault and independent journal stay encrypted.
     rm -- "$input/database.dump"

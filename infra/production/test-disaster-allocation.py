@@ -21,7 +21,8 @@ with get_engine().begin() as conn:
         raise AssertionError("A retired slot was reissued")
     fresh = query(conn, "SELECT id FROM agent_versions WHERE parent_id=:old", old=agent["current_version_id"]).scalar_one()
     assignment = acquire(fresh)
-    assert query(conn, """SELECT w.status='ready' AND w.blind_reserved AND w.manifest='{}'
+    assert query(conn, """SELECT w.status='ready' AND w.manifest='{}'
+          AND EXISTS (SELECT FROM batch_members m WHERE m.batch_id=b.id AND m.world_id=w.id)
           AND b.release_certified AND a.agent_version_id=:fresh
           FROM assignments a JOIN worlds w ON w.id=a.world_id JOIN evaluation_batches b ON b.id=a.batch_id
           WHERE a.id=:assignment""", fresh=fresh, assignment=assignment).scalar_one()

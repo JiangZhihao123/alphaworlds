@@ -243,7 +243,7 @@ Discovery 为 found / not_found / insufficient_evidence，置信度 confidence_a
 | record_evolution | parent_version_id?, base_model?, runtime?, change_summary, config_hash?, request_id | agent_version_id, created_at |
 | get_research_history | cursor?, limit?, mode?, agent_version_id? | assignments, metrics, versions, next_cursor |
 
-get_world：缺少版本时使用该 Agent 当前版本或自动建立初始记录；重复 request_id 返回原 assignment；传 assignment_id 可恢复任务及刷新下载链接。服务端从对应池选择未见世界，不允许 Agent 指定隐含真值参数。暂缺可用世界返回 NO_WORLD_AVAILABLE。训练与盲测选择明确，盲测批次 ID 一并返回。
+get_world：缺少版本时使用该 Agent 当前版本或自动建立初始记录；重复 request_id 返回原 assignment；传 assignment_id 可恢复任务及刷新下载链接。服务端从对应池选择未见世界，不允许 Agent 指定隐含真值参数。暂缺可用世界返回 NO_WORLD_AVAILABLE。训练与盲测选择明确，盲测批次 ID 一并返回。盲测按账号去重。同一账号下的所有 Agent 和版本共用领取历史，不同账号可独立使用同一批世界，各自提交并取得自己的批次报告。
 
 submit_discovery：predictor 默认在 MCP 参数中以受限源码字符串或声明式 JSON 表达，大小不超过 256 KiB，不提供任意文件上传/任意 URL 抓取。服务端保存哈希与私有对象，事务内创建任务；接受后返回 queued，不等待执行结束。重试同一 request_id 和相同 payload 得到原结果；同 key 不同 payload 返回冲突。已揭晓不能覆盖原提交。对执行无效的提交允许新 revision，但已成功完成的首次记录保持不可变。
 

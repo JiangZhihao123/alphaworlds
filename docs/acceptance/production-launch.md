@@ -71,3 +71,5 @@ In the first run Chrome passed the navigation test. Three Playwright API request
 | `31f2f898caa410bfc50f981c05a815cc446ca518` | `web.delta.tar.gz` |
 
 此时 us-2 共享卷实测可用 3,055,484,928 字节（2.85 GiB），占用率 97%。旧传输包继续放在外置盘，为 staging 快照和后续生产备份保留连续运行余量。
+
+15:42:41 UTC，生产既有的小时拉取任务成功将 `20261207T150829Z` 纳入操作机的 14 天保留流程。15:43:02 UTC 再次确认受管副本的 218 项摘要全部匹配外置盘验证副本，源站清单摘要也相同；随后收回约 136 MiB 的临时验证文件。正式加密检查点仍存于源站与操作机原配置的内置卷。上述三份旧传输包仍在外置 SSD。

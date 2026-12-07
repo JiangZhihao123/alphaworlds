@@ -16,6 +16,10 @@ for name in awstagepg awstagefiles awstagegw; do
 done
 install -d -m 0711 "$base" "$etc"
 install -d -m 0755 "$bin"
+install -d -m 0700 "$etc/releases" "$base/releases"
+exec 9>"$base/releases/.lock"
+flock -n 9 || { echo "Project release in progress" >&2; exit 1; }
+[[ ! -e $base/releases/hold && ! -e $base/releases/finished ]] || { echo "Resume interrupted deployment first" >&2; exit 1; }
 install -d -o awstagepg -g awstagepg -m 0700 "$base/pgdata"
 install -d -m 0700 "$base/backups" "$base/status" "$base/releases"
 install -d -o root -g awstagefiles -m 0755 "$base/runner"
@@ -35,8 +39,10 @@ else
     install -m 0644 "$1" "$etc/backup-recipient.gpg"
 fi
 for name in backup monitor restore-drill apply-staging install-market; do install -m 0755 "$here/$name" "$bin/$name"; done
+install -m 0644 "$here/check-release.py" "$bin/check-release.py"
 install -m 0644 "$here/nginx.conf" "$etc/nginx.conf"
 install -m 0644 "$here/../compose/staging.yml" "$etc/compose.yml"
+install -m 0644 "$here/../compose/candidate.yml" "$etc/candidate.yml"
 for unit in "$here"/systemd/alphaworlds-staging-*; do
     install -m 0644 "$unit" "/etc/systemd/system/$(basename "$unit")"
 done

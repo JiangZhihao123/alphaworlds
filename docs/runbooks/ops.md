@@ -39,7 +39,7 @@ ssh -T us-2 'sudo -n /usr/local/libexec/alphaworlds-staging/install-market' < da
 1. 将已审查版本整合到私有仓库 master。CI 使用临时 PostgreSQL 17、三套角色、锁定依赖、真实 FastAPI、Next、Nginx 和 Chromium。浏览器的公开页面测试可在空库运行；真实 GitHub 登录、外部 MCP 客户端和独立执行资格须额外验收。
 2. 从 master 手动运行 `staging-images.yml`。它重新执行 CI，在 GitHub 托管 Linux 环境构建并检查 linux/amd64 server/web 镜像，写入提交 SHA，上传 1 天有效的私有镜像包。仅在已有 Actions 用量范围内运行。
 3. 在持有现有 SSH 权限的操作机运行 `infra/ops/deploy-from-ci ACTIONS_RUN_ID`。脚本核查私仓、工作流、分支、成功状态、提交标签、架构和 SHA-256，再通过 SSH 导入镜像。us-2 免构建；导入前要求两倍镜像展开尺寸加 2 GiB 可用盘，启动前要求剩余至少 2 GiB 磁盘和 1 GiB 可用内存。
-4. 应用脚本取得发布锁，制作加密备份，暂停本项目 worker，再以单独身份迁移。Compose 启动一个 API、一个可信 worker、一个 Web；独立的 Nginx 进程在 `127.0.0.1:18440` 上将 /internal、/mcp、/downloads、/health 交给 API，其余请求交给 Next。API 和 Web 的调试端口仅绑定宿主回环 18441、18442。检查首页、两项健康检查和未授权 MCP 的 401 后原子保存 release SHA。
+4. 应用脚本持有项目发布锁，制作加密备份，并持有备份/对象锁直到切换完成。它关闭原网关、容器和项目 PG，在单独 socket 启动 PGDATA 的冷副本，在副本上迁移。候选 API/Web 没有发布端口，数据目录只读，候选 worker 不启动。检查不匹配版本的待执行评测、两项健康检查、首页及未授权 MCP 的 401。通过后，持久记录正向切换决定，停候选、提升已测库、启动正式 API/Web；回环网关通过同一组 HTTP 测试后才启动 worker。运维校验读写失败时脚本以非零状态退出。
 5. 使用 `ssh -NT -L 127.0.0.1:18440:127.0.0.1:18440 us-2`，从操作机访问 `http://127.0.0.1:18440`。在此同源地址运行 Playwright、授权外部客户端、验证作用域与真实生成/评测。在项目宿主上可用以下命令创建一个小批次。检查 READY 与磁盘占用后再扩批。
 
 ```sh
@@ -48,7 +48,11 @@ export AW_RELEASE="$(cat /srv/alphaworlds-staging/status/deployed)"
 docker compose --env-file /etc/alphaworlds-staging/ids.env -f /etc/alphaworlds-staging/compose.yml run --rm --no-deps worker python -m aw_api.generate --mode training --world-type controlled --count 1
 ```
 
-失败的事务迁移会恢复原 worker。发布只接受前后版本兼容的迁移。新服务未通过 smoke 时会尝试原镜像并重测；恢复失败则停掉项目入口及容器，保留数据库和备份。需要手动回滚兼容版本时，对仍在宿主的已验证镜像执行 `sudo /usr/local/libexec/alphaworlds-staging/apply-staging PREVIOUS_FULL_SHA`。保留最近成功镜像，禁止在共享宿主上全局 prune。
+本流程为单应用实例预留短维护窗口。启动前须有至少 1 GiB 可用内存，以及两倍项目 PGDATA 体积之外的 2 GiB 可用空间。保持项目 PGDATA 自包含，排空旧 evaluator 的活动任务并停掉独立生成、管理及删除作业。保留最近成功镜像。发布工具自行获取发布锁；不要套第二层同一把锁。提前把该版本的 `AW_CONTROLLED_REFERENCE_FILE` 写入 root-only `/etc/alphaworlds-staging/releases/<完整 SHA>/worker.env`，使用同目录临时文件和原子 rename。回滚会重新读取旧 SHA 的配置。已有基础 worker.env 的同名值若专属于某个版本，须先移到该已部署 SHA 的配置下。当前单版本部署在候选库检查活动评测 job 的 evaluator；有不匹配任务即恢复旧版本，闲置的历史 open cohort 只计数。
+
+候选迁移或 smoke 失败时，脚本关闭独立候选，丢弃未对用户开放的副本，按旧 SHA 在原库重新启动并做真实网关 smoke，再启用旧 worker。首次部署失败时仅恢复原项目数据库。原库的数据库标识、业务行、科学绑定、权限和对象均保留。已有活动之后需要回退应用时，目标镜像必须通过当前库克隆的 Alembic 升级和精确 schema 就绪检查；需要更改旧行为时走保留现有数据的向前修复版本。
+
+断电或中断后首先检查 `releases/hold`、`releases/finished` 和项目日志，再执行 `sudo /usr/local/libexec/alphaworlds-staging/apply-staging --resume`。有 hold 时，正常 PG/网关的 systemd 条件阻止开机或 timer 提前打开服务。有 hold/commit 时恢复程序只向前完成切换；无 commit 时仍能取回原数据库和原 SHA。finished 表示已经选择了可接收写入的数据库；恢复只重新启动该版本，全程不执行 schema 降级。若正式网关或 worker 启动失败，修复项目配置后用 --resume 重新就绪；已有用户活动继续留在已选版本。维护和恢复期间不要另行启动项目容器、备份、生成及擦除。生产配置及外部门禁见 [生产部署](production.md)。
 
 ## 备份、恢复与监控
 
@@ -82,3 +86,9 @@ ssh us-2 'sudo -n journalctl -t alphaworlds-staging-monitor --since today -o cat
 首次加密快照 20261207T100556Z 的数据库和对象标记均恢复一致，临时库清理后计数为零。快照 20261207T102001Z 再次独立恢复成功，包含一张运维校验表、五个文件分区和两个文件，其中授权的市场 Parquet 为 14,313,055 字节，恢复后 SHA-256 为 `ed88166e388b3acf000783c354ba5888434f4c22a50c8e120cd8a6bb3dbdc58f`。完整产品数据恢复须在应用迁移、生成和提交后重测。实测 93% 磁盘告警和备份恢复后告警状态变化。共享 Nginx 与 PostgreSQL 均保持原有 2026-11-14 启动时间。
 
 私仓资源名盘点时 Actions runner、环境、变量和 secrets 均为零。已启用的 Nginx 站点名、列出的证书名未匹配 AlphaWorlds。已有 Cloudflare 管理会话列出一个 R2 bucket，其名未匹配本项目。尚无已核实的正式域名、证书、项目 R2 凭据和常驻专用执行主机。另一个工作流在操作机独立 Lima 中验证 staging runner；可用性取决于操作机、外接盘及 SSH 隧道。
+
+## 2026-12-07 隔离发布演练
+
+独立 Debian 13 VM 使用 systemd、Docker Compose 2.26.1、PostgreSQL 17、项目 Nginx、实际 linux/amd64 镜像（arm64 宿主经 Rosetta 执行）。旧版 d9d4f10 在 0004 实库生成一个受控训练世界，测试账号领取后提交表达式，worker 完成评测并保存私有报告。负对照候选用 f3b46a8 服务代码和真实 0005 迁移构建，仅在演练镜像中移除 MCP 路由。独立 socket 实测 schema 已到 0005，迁移登记了既有规则，两项容器健康检查均通过，候选没有宿主端口或 worker；正常 smoke 收到 MCP 404，拒绝候选。恢复后原网关就绪报告 0004，原 worker 运行。使用固定 pg_dump restrict key 比对完整逻辑转储，以及对象目录全部 8 个文件的路径和 SHA-256，逐项一致。随后正常候选提升 0005，历史绑定保持原值。
+
+在同一 VM 的新 worker 镜像中实际生成 1,024 个参考世界，独立审计通过；使用 SHA 专属环境文件生成受控盲测世界并冻结私有证据 `6286393f42e4817a35af182e5d9f454216c7db6d1f048ce9deb5faffc694f411`。再触发普通 MCP 404，恢复后完整库转储、16 个对象及恢复文件、worker 的 SHA 专属参考输入均一致。该证据仅标识演练构建。正式应用仍需在自己的发布构建及节点上验收。

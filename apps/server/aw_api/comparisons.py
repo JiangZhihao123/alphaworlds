@@ -117,9 +117,10 @@ def comparison_key(conn, batch_id, draw_id, metrics, world_type):
                p.design->'scoring'->>'calibration_version' AS calibration,
                (SELECT count(*) FROM worlds w WHERE w.comparison_draw_id=d.id) AS prepared,
                (SELECT count(*) FROM batch_members m JOIN worlds w ON w.id=m.world_id
-                WHERE m.batch_id=:batch AND w.comparison_draw_id=d.id AND w.blind_reserved) AS reserved
+                WHERE m.batch_id=:batch AND w.comparison_draw_id=d.id) AS reserved
         FROM comparison_draws d JOIN private.comparison_protocols p ON p.id=d.protocol_id
-        WHERE d.id=:draw AND d.consumed
+        JOIN evaluation_batches b ON b.comparison_draw_id=d.id
+        WHERE d.id=:draw AND b.id=:batch
     """, batch=batch_id, draw=draw_id).mappings().one()
     if not (draw["world_type"] == world_type and draw["evaluator_version"] == metrics["evaluator_version"]
             and draw["calibration"] == metrics["calibration_version"]

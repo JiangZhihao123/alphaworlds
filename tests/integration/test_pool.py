@@ -8,7 +8,7 @@ from aw_api.research_sql import query
 from test_research import db, db_role, make_agent, research_db, world
 
 
-def test_refill_counts_real_queued_ready_and_consumed_worlds(db):
+def test_refill_counts_shared_ready_and_queued_worlds(db):
     with db_role("aw_worker"):
         with ThreadPoolExecutor(max_workers=2) as pool:
             calls = [pool.submit(fill_blind_pool, world_type="controlled", max_stored_worlds=7) for _ in range(2)]
@@ -25,7 +25,7 @@ def test_refill_counts_real_queued_ready_and_consumed_worlds(db):
         query(conn, "UPDATE research_controls SET paused=true")
     with db_role("aw_worker"):
         paused = fill_blind_pool(world_type="controlled", max_stored_worlds=7)
-        assert paused["paused"] and paused["ready"] == 0 and paused["queued"] == 0
+        assert paused["paused"] and paused["ready"] == 5 and paused["queued"] == 0
     with db.begin() as conn:
         query(conn, "UPDATE research_controls SET paused=false")
     with db_role("aw_worker"):

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
+import { publicMetadata } from "@/lib/discovery";
 import Link from "next/link";
 import { ActionForm, MintCredential } from "@/components/action-form";
 import { ClientConfig, ManualClientConfig } from "@/components/client-config";
@@ -9,7 +10,11 @@ import { shortId } from "@/lib/format";
 import { getSession, isUuid, param, query, readApi } from "@/lib/server";
 import type { Agent, Credential, Page, Search } from "@/lib/types";
 
-export const metadata: Metadata = { title: "Connect an Agent" };
+export async function generateMetadata({ searchParams }: { searchParams: Promise<Search> }): Promise<Metadata> {
+  const [search, session] = await Promise.all([searchParams, getSession()]);
+  if (!session.ok || session.data.user || Object.keys(search).length) return { title: "Connect an Agent" };
+  return publicMetadata("/connect");
+}
 
 async function mcpEndpoint() {
   const host = (await headers()).get("host") ?? "";

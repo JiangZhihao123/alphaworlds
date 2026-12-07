@@ -1,11 +1,16 @@
 import type { Metadata } from "next";
+import { publicMetadata } from "@/lib/discovery";
 import Link from "next/link";
 import { Badge, Empty, Failure, PageIntro, Pager } from "@/components/ui";
 import { label, modeTitle, numberFormat, shortId, worldTitle } from "@/lib/format";
 import { param, query, readApi } from "@/lib/server";
 import type { Page, Search, World } from "@/lib/types";
 
-export const metadata: Metadata = { title: "Worlds" };
+export async function generateMetadata({ searchParams }: { searchParams: Promise<Search> }): Promise<Metadata> {
+  const search = await searchParams;
+  if (["cursor", "world_type", "mode"].some((key) => key in search)) return { title: "Worlds" };
+  return publicMetadata("/worlds");
+}
 
 export default async function Worlds({ searchParams }: { searchParams: Promise<Search> }) {
   const search = await searchParams;

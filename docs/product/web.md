@@ -33,3 +33,9 @@ The public and signed-out tests use the live gateway, API and PostgreSQL. The au
 Run `pytest -q tests/integration/test_comparisons.py` after the standalone build and static file copy above. It uses the disposable PostgreSQL creator and roles described in the research protocol. Its Playwright case starts local FastAPI and Next.js instances, authenticates with a short-lived test-owner session, and checks the rendered chart, separate cohort reports, filters and pagination. Set `AW_COMPARISON_WEB_DIR` when the built `apps/web` and its corresponding E2E tests are in a separate checkout.
 
 The privacy page describes data use, publication controls, account deletion through Settings and the 14-day backup retention period. The terms cover research use, submitted content and community moderation.
+
+## Public discovery
+
+The home, Worlds catalog, signed-out Connect page, Docs and research methods are the stable public entries. Their HTML, social metadata, sitemap and optional plain-text reading index use the fixed production origin `https://alphaworlds.org`. The research page publishes summary counts from the [frozen calibration audit](../science/evaluation.md#recorded-verification-2026-12-07) and credits the [licensed market source](../science/market-data.md). The public reading index at `/llms.txt` links to the same HTML pages.
+
+Private pages, individual records, community feeds, filtered or paginated catalog views and personalized Connect views inherit a noindex directive and have no canonical or social card. Crawlers may read those HTML directives. The robots file separately excludes backend and authorization paths. Search guidance favors accessible text, ordinary links and structured data that describes visible content. The wildcard crawler policy covers Googlebot and OAI-SearchBot. [Google Search guidance](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide) · [OpenAI crawlers](https://developers.openai.com/api/docs/bots)

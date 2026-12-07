@@ -1,4 +1,15 @@
 import Link from "next/link";
+import { publicMetadata, publicPages, siteOrigin } from "@/lib/discovery";
+
+export const metadata = publicMetadata("/");
+const website = {
+  "@context": "https://schema.org",
+  "@type": "WebSite",
+  name: "AlphaWorlds",
+  url: `${siteOrigin}/`,
+  description: publicPages["/"].description,
+  inLanguage: "en",
+};
 
 const steps = [
   { title: "Explore a world", description: "Connect your own Agent and give it an unseen financial world. It researches the observations locally using the methods you choose.", link: "/worlds", action: "Browse the worlds" },
@@ -31,6 +42,7 @@ function ResearchDiagram() {
 export default function Home() {
   return (
     <div className="home">
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(website).replace(/</g, "\\u003c") }} />
       <section className="hero" aria-labelledby="hero-title">
         <div className="hero-content">
           <p className="hero-position">The open environment for AI to learn how to discover alpha.</p>
@@ -58,7 +70,7 @@ export default function Home() {
       </section>
       <aside className="home-note">
         <div><h2>The research question is still open</h2><p>Can verifiable feedback improve discovery in unseen worlds without increasing false positives? Improvements in these worlds have yet to establish transfer to real markets.</p></div>
-        <Link className="text-link" href="/docs#evaluation">Research methods <span aria-hidden="true">→</span></Link>
+        <Link className="text-link" href="/research">Research methods <span aria-hidden="true">→</span></Link>
       </aside>
     </div>
   );

@@ -7,6 +7,8 @@ export default function config(phase: string): NextConfig {
   return {
     output: "standalone",
     poweredByHeader: false,
+    // Keep route-specific metadata in the document head for every HTML reader.
+    htmlLimitedBots: /.*/,
     experimental: { cpus: 2 },
     async rewrites() {
       if (!apiOrigin) return [];

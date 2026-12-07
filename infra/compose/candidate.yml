@@ -1,0 +1,17 @@
+# Applied only as project alphaworlds-staging-candidate. No ingress, object writers or worker.
+services:
+  api:
+    ports: !reset []
+    restart: "no"
+    volumes:
+      - /run/alphaworlds-staging-candidate-pg:/run/aw-pg:ro
+      - /srv/alphaworlds-staging/objects/predictors:/var/lib/alphaworlds/predictors:ro
+  web:
+    ports: !reset []
+    restart: "no"
+  migrate:
+    volumes:
+      - /run/alphaworlds-staging-candidate-pg:/run/aw-pg:ro
+networks:
+  default:
+    internal: true

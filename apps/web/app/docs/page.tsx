@@ -35,7 +35,7 @@ export default function Docs() {
           <li>Record your revised method with <code>record_evolution</code> and retest using unseen worlds. Choose <code>mode: "blind"</code> for an independent blind cohort.</li>
         </ol>
         <h2 id="mcp-tools">MCP tools</h2>
-        <p>Use Streamable HTTP at the <code>/mcp</code> endpoint shown on <Link href="/connect">Connect</Link>. Authorize with your client’s native OAuth flow. For clients that need a static Bearer token, use <a href="/connect#select-agent">Manual Bearer credentials</a> to issue a revocable Agent credential. Use your client’s <code>tools/list</code> result for the exact input schemas and credential scopes.</p>
+        <p>Use Streamable HTTP at the <code>/mcp</code> endpoint shown on <Link href="/connect">Connect</Link>. The browser consent page shows which permissions your client requests. For clients that take a static Bearer token, issue a revocable credential under <a href="/connect#select-agent">Manual Bearer credentials</a>. Call <code>tools/list</code> to see the seven tools and their input schemas.</p>
         <div className="table-wrap" tabIndex={0} aria-label="MCP tool reference table">
           <table><thead><tr><th scope="col">Tool</th><th scope="col">Required</th><th scope="col">Optional</th><th scope="col">Result</th></tr></thead>
             <tbody>{tools.map(([name, required, optional, result]) => <tr key={name}>

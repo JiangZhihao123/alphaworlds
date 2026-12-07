@@ -1,59 +1,142 @@
 #!/bin/bash
-# Apply preloaded, revision-labelled images to loopback staging only.
+# Staging only. Migrate a clean, offline copy. The admission decision is one-way.
 set -euo pipefail
 umask 077
-[[ $EUID == 0 && $# == 1 && $1 =~ ^[0-9a-f]{40}$ ]] || { echo 'Usage (root): apply-staging FULL_GIT_SHA' >&2; exit 2; }
-target=$1
+[[ $EUID == 0 && $# == 1 && ( $1 == --resume || $1 =~ ^[0-9a-f]{40}$ ) ]] ||
+    { echo 'Usage (root): apply-staging FULL_GIT_SHA | --resume' >&2; exit 2; }
 base=/srv/alphaworlds-staging
 etc=/etc/alphaworlds-staging
+hold=$base/releases/hold
+db=$base/pgdata
+clone=$base/candidate-pgdata
+prior=$base/previous-pgdata
+pg=alphaworlds-staging-pg.service
+trialpg=alphaworlds-staging-candidate-pg.service
+gateway=alphaworlds-staging-gateway.service
 exec 9>"$base/releases/.lock"
-flock -n 9 || { echo 'Another staging deployment is active' >&2; exit 1; }
-for image in server web; do
-    ref="alphaworlds-staging-$image:$target"
-    [[ $(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$ref") == "$target" ]]
-    [[ $(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$ref") == linux/amd64 ]]
-done
-free_kb=$(df -Pk "$base" | awk 'NR==2 {print $4}')
-avail_kb=$(awk '$1=="MemAvailable:" {print $2}' /proc/meminfo)
-if (( free_kb < 2*1024*1024 || avail_kb < 1024*1024 )); then
-    echo 'Insufficient headroom (requires 2 GiB disk, 1 GiB available RAM)' >&2; exit 1
-fi
-export AW_RELEASE=$target
-compose=(docker compose --env-file "$etc/ids.env" -f "$etc/compose.yml")
-"${compose[@]}" --profile ops config --quiet
-systemctl start alphaworlds-staging-backup.service
-prev=''
-if [[ -s $base/status/deployed ]]; then read -r prev < "$base/status/deployed"; fi
+flock -n 9 || { echo 'Another project deployment is active' >&2; exit 1; }
+compose=(docker compose -p alphaworlds-staging --env-file "$etc/ids.env" -f "$etc/compose.yml")
+trial=(docker compose -p alphaworlds-staging-candidate --env-file "$etc/ids.env" -f "$etc/compose.yml" -f "$etc/candidate.yml")
+write_state() {
+    printf '%s\n' "$2" > "$1.tmp"
+    mv -T "$1.tmp" "$1"
+    sync -f "$base"
+}
 smoke() {
-    for path in /health/live /health/ready /; do
-        [[ $(curl --max-time 8 --silent --output /dev/null --write-out '%{http_code}' "http://127.0.0.1:18440$path") == 200 ]] || return 1
+    local route code
+    for route in /health/live /health/ready /; do
+        code=$(curl --retry 5 --retry-connrefused --retry-delay 1 --retry-max-time 12 --max-time 8 -sS -o /dev/null -w '%{http_code}' "http://127.0.0.1:18440$route") || return 1
+        [[ $code == 200 ]] || return 1
     done
-    local code
-    code=$(curl --max-time 8 --silent --output /dev/null --write-out '%{http_code}' -H 'Accept: application/json, text/event-stream' -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' http://127.0.0.1:18440/mcp)
+    code=$(curl --max-time 8 -sS -o /dev/null -w '%{http_code}' -H 'Accept: application/json, text/event-stream' \
+        -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' http://127.0.0.1:18440/mcp) || return 1
     [[ $code == 401 ]]
 }
-# Only forward/backward-compatible schema changes belong in this deploy path.
-# Stop this project's worker during migration; failed transactional migration
-# keeps the old app version selected and resumes its worker.
-if [[ -n $prev ]]; then AW_RELEASE=$prev "${compose[@]}" stop worker; fi
-if ! "${compose[@]}" --profile ops run --rm --no-deps migrate; then
-    if [[ -n $prev ]]; then AW_RELEASE=$prev "${compose[@]}" up -d worker; fi
-    exit 1
-fi
-if "${compose[@]}" up -d --wait --wait-timeout 120 api worker web &&
-    systemctl enable --now alphaworlds-staging-gateway.service && smoke; then
-    printf '%s\n' "$target" > "$base/status/.deployed"
-    mv "$base/status/.deployed" "$base/status/deployed"
-    echo "Loopback staging passed HTTP smoke at $target"
+start_live() {
+    systemctl start "$pg"
+    if [[ $AW_RELEASE != - ]]; then
+        "${compose[@]}" up -d --no-deps --wait --wait-timeout 120 api web
+        systemctl enable --now "$gateway"
+        smoke
+        "${compose[@]}" up -d --no-deps --wait --wait-timeout 60 worker
+    fi
+}
+# Re-enterable after power loss. Only a durable commit may move the canonical PGDATA.
+finish() {
+    "${trial[@]}" --profile ops down --timeout 30
+    systemctl stop "$trialpg"
+    if [[ -f $hold/commit ]]; then
+        if [[ -d $clone ]]; then
+            if [[ ! -d $prior ]]; then
+                mv -T "$db" "$prior"
+                sync -f "$base"
+            fi
+            mv -T "$clone" "$db"
+            sync -f "$base"
+        fi
+        write_state "$base/status/deployed" "$target"
+        rm -rf -- "$prior"
+    else
+        [[ ! -e $prior ]]
+        rm -rf -- "$clone"
+        export AW_RELEASE=$prev
+    fi
+    # Neither systemd nor an operator using these scripts can start the normal DB
+    # against a partially promoted directory. No prior snapshot survives admission.
+    mv -T "$hold" "$base/releases/finished"
+    sync -f "$base"
+    start_live
+    rm -rf -- "$base/releases/finished"
+}
+if [[ $1 == --resume ]]; then
+    exec 8>"$base/backups/.lock"
+    flock -n 8 || { echo "Project backup or erasure busy" >&2; exit 1; }
+    if [[ -d $hold ]]; then
+        read -r prev target < "$hold/releases"
+        export AW_RELEASE=$target
+        finish
+    elif [[ -d $base/releases/finished ]]; then
+        # Admission may already have allowed real writes. Start the selected version only.
+        AW_RELEASE=-
+        if [[ -s $base/status/deployed ]]; then read -r AW_RELEASE < "$base/status/deployed"; fi
+        export AW_RELEASE
+        start_live
+        rm -rf -- "$base/releases/finished"
+    else
+        echo 'No interrupted release' >&2; exit 1
+    fi
     exit 0
 fi
-if [[ -n $prev && $prev != "$target" ]]; then
-    echo "Staging smoke failed; restoring previous application images $prev" >&2
-    export AW_RELEASE=$prev
-    if "${compose[@]}" up -d --wait --wait-timeout 120 api worker web && smoke; then exit 1; fi
+[[ ! -e $hold && ! -e $base/releases/finished && ! -e $clone && ! -e $prior ]] ||
+    { echo 'Unfinished deployment; inspect then apply-staging --resume' >&2; exit 1; }
+target=$1
+prev=-
+if [[ -s $base/status/deployed ]]; then read -r prev < "$base/status/deployed"; fi
+for sha in "$target" "$prev"; do
+    [[ $sha != - ]] || continue
+    [[ $sha =~ ^[0-9a-f]{40}$ ]]
+    for image in server web; do
+        ref="alphaworlds-staging-$image:$sha"
+        [[ $(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }} {{.Os}}/{{.Architecture}}' "$ref") == "$sha linux/amd64" ]]
+    done
+done
+export AW_RELEASE=$target
+"${trial[@]}" --profile ops config --quiet
+systemctl start alphaworlds-staging-backup.service
+# Serializes erasure, GC, backup and the plaintext copy's lifetime.
+exec 8>"$base/backups/.lock"
+flock -n 8 || { echo 'Project objects/backup busy' >&2; exit 1; }
+free_kb=$(df -Pk "$base" | awk 'NR==2 {print $4}')
+db_kb=$(du -sk "$db" | cut -f1)
+avail_kb=$(awk '$1=="MemAvailable:" {print $2}' /proc/meminfo)
+(( free_kb > 2*db_kb + 2*1024*1024 && avail_kb >= 1024*1024 )) ||
+    { echo 'Insufficient space for a migrated clone and 2 GiB reserve, or available RAM below 1 GiB' >&2; exit 1; }
+# The project PG installer creates no external tablespaces, WAL or config symlinks.
+[[ -z $(find "$db" -type l -print -quit) ]] || { echo 'External PGDATA links require a coordinated snapshot' >&2; exit 1; }
+mkdir -p "$base/releases/preparing"
+printf '%s %s\n' "$prev" "$target" > "$base/releases/preparing/releases"
+mv -T "$base/releases/preparing" "$hold"
+sync -f "$base"
+systemctl stop "$gateway"
+"${compose[@]}" down --timeout 135
+# A separately invoked generator or administrative job must finish before cloning.
+if [[ -n $(docker ps -q --filter label=com.docker.compose.project=alphaworlds-staging) ]]; then
+    echo 'Project one-off container active; finish it and run --resume' >&2; exit 1
 fi
-systemctl disable --now alphaworlds-staging-gateway.service
-"${compose[@]}" stop api worker web
-mv -f "$base/status/deployed" "$base/status/last-deployed" 2>/dev/null || true
-echo 'Staging stopped after failed smoke; DB retained for inspection' >&2
-exit 1
+systemctl stop "$pg"
+[[ ! -e $db/postmaster.pid ]]
+cp -a --reflink=auto "$db" "$clone"
+systemctl start "$trialpg"
+# Candidate has no published ports; API objects are read-only and the worker never starts.
+if "${trial[@]}" --profile ops run --rm --no-deps migrate &&
+   "${trial[@]}" up -d --no-deps --wait --wait-timeout 120 api web &&
+   "${trial[@]}" exec -T api python - < "$(dirname -- "$0")/check-release.py"
+then
+    write_state "$hold/commit" "$target"
+    finish
+    echo "Admitted staging release $target"
+else
+    finish
+    echo "Rejected $target; preserved original project database and release $prev" >&2
+    exit 1
+fi

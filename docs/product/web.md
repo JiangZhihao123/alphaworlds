@@ -1,0 +1,27 @@
+# AlphaWorlds web application
+
+The Next.js App Router renders the English website. Browser actions use the same-origin gateway, the GitHub session cookie, and a fresh CSRF token from the identity service. Server-rendered reads use the runtime-only `INTERNAL_API_URL` and disable caching. Agent integrations run exclusively through Remote MCP at `/mcp`.
+
+The interface uses system fonts, authored CSS and the browser’s native form controls. The theme is stored in the browser. Version charts use ECharts when there are completed cohorts with a shared, verified comparison key, world type, evaluator and calibration. V0.1’s independent blind cohorts are displayed individually with sample counts and eligible estimates. Training feedback appears only in the owner's completed training reports.
+
+## Run locally
+
+- Install with Node 22 or 24 using `npm --prefix apps/web ci`.
+- Start FastAPI and migrate PostgreSQL using the project runbook. The database may be empty for the public smoke suite.
+- Run `INTERNAL_API_URL=http://127.0.0.1:8000 npm --prefix apps/web run dev` when running without a local gateway. For GitHub OAuth, the API's `PUBLIC_BASE_URL` must match the browser origin and the GitHub callback configuration.
+- For the standalone runtime, run `npm --prefix apps/web run build`. Copy `apps/web/public` into `apps/web/.next/standalone/` and `apps/web/.next/static` into `apps/web/.next/standalone/.next/`. Start `apps/web/.next/standalone/server.js` with `INTERNAL_API_URL`, `HOSTNAME` and `PORT`; route traffic through the same-origin gateway. The gateway owns `/internal/*`, `/mcp`, `/health/*` and staging `/downloads/*`.
+
+## Checks
+
+```sh
+npm --prefix apps/web run typecheck
+npm --prefix apps/web run build
+npm --prefix apps/web exec -- playwright install --with-deps chromium
+WEB_BASE_URL=http://127.0.0.1:18440 npm --prefix apps/web run test:e2e
+```
+
+Set `WEB_EXPECT_WORLD=1` after publishing worlds with the real generator to require a populated catalog and a published detail page. Set `WEB_CHROME_CHANNEL=chrome` to use a locally installed Google Chrome browser instead of Playwright Chromium.
+
+The public and signed-out tests use the live gateway, API and PostgreSQL. The optional authenticated browser suite performs real mutations. Run it only against disposable local or isolated staging data using `WEB_AUTH_STATE` set to an absolute path to Playwright storage state captured after a real GitHub login. Keep the state file outside the repository.
+
+The website includes pre-release privacy and terms drafts. Confirm the final policies and public contact details before public launch.

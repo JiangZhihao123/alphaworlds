@@ -11,6 +11,7 @@ from mcp import types
 from mcp.server import Server
 from mcp.server.auth.middleware.bearer_auth import BearerAuthBackend, RequireAuthMiddleware
 from mcp.server.auth.provider import AccessToken, TokenVerifier
+from mcp.server.auth.routes import build_resource_metadata_url
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from mcp.server.transport_security import TransportSecurityMiddleware, TransportSecuritySettings
 from mcp.shared.exceptions import McpError
@@ -25,6 +26,8 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from aw_api import identity, research
 from aw_api.errors import ServiceError
+from aw_api.mcp_oauth import create_oauth_routes
+from aw_api.mcp_oauth_store import OAuthStore
 from aw_api.research_models import TOOL_MODELS
 
 logger = logging.getLogger("uvicorn.error").getChild("mcp")
@@ -70,8 +73,13 @@ def _redact_protocol_log(record: logging.LogRecord) -> bool:
 
 
 class AgentTokenVerifier(TokenVerifier):
+    def __init__(self, oauth: OAuthStore | None):
+        self.oauth = oauth
+
     async def verify_token(self, token: str) -> AccessToken | None:
         try:
+            if self.oauth and token.startswith("awo_"):
+                return await self.oauth.load_access_token(token)
             principal = await to_thread.run_sync(identity.authenticate_agent_credential, token)
         except ServiceError as error:
             if error.code == "UNAUTHORIZED":
@@ -84,6 +92,8 @@ class AgentTokenVerifier(TokenVerifier):
         return AccessToken(
             token=token,
             client_id=str(principal.agent_id),
+            subject=str(principal.agent_id),
+            resource=self.oauth.resource if self.oauth else None,
             scopes=sorted(principal.scopes),
             expires_at=int(principal.expires_at.timestamp()) if principal.expires_at is not None else None,
         )
@@ -112,14 +122,15 @@ def _security_settings(public_url: str | None) -> TransportSecuritySettings:
 class MCPTransport:
     """Validate request authority before the SDK verifies the Bearer token."""
 
-    def __init__(self, app: ASGIApp, security: TransportSecuritySettings):
+    def __init__(self, app: ASGIApp, security: TransportSecuritySettings, *, cache_control: str = "no-store"):
         self.app = app
         self.security = TransportSecurityMiddleware(security)
+        self.cache_control = cache_control
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         async def no_store(message: Message) -> None:
             if message["type"] == "http.response.start":
-                MutableHeaders(scope=message)["Cache-Control"] = "no-store"
+                MutableHeaders(scope=message)["Cache-Control"] = self.cache_control
             await send(message)
 
         request = HTTPConnection(scope)
@@ -137,7 +148,7 @@ class MCPTransport:
         try:
             await self.app(scope, receive, no_store)
         except HTTPException as error:
-            await Response(error.detail, error.status_code)(scope, receive, no_store)
+            await Response(error.detail, error.status_code, headers=error.headers)(scope, receive, no_store)
 
 
 def _tool_result(payload: dict) -> types.ServerResult:
@@ -197,7 +208,7 @@ def _research_server() -> Server:
                 raise ServiceError("VALIDATION_ERROR", "Invalid tool arguments. See the tool's input schema.") from None
             data = await to_thread.run_sync(
                 research.call_tool,
-                UUID(principal.client_id),
+                UUID(principal.subject),
                 name,
                 arguments.model_dump(mode="json", exclude_unset=True),
             )
@@ -243,7 +254,16 @@ def create_mcp(*, public_url: str | None = None) -> MCPMount:
             return
         await manager.handle_request(scope, receive, send)
 
-    protected = RequireAuthMiddleware(handle_request, required_scopes=[])
-    authenticated = AuthenticationMiddleware(protected, backend=BearerAuthBackend(AgentTokenVerifier()))
-    transport = MCPTransport(authenticated, _security_settings(public_url))
-    return MCPMount([Route("/mcp", transport), Route("/mcp/", Response(status_code=404))], manager)
+    security = _security_settings(public_url)
+    oauth = OAuthStore(public_url) if public_url else None
+    resource = AnyHttpUrl(oauth.resource) if oauth else None
+    protected = RequireAuthMiddleware(handle_request, required_scopes=[],
+                                      resource_metadata_url=build_resource_metadata_url(resource) if resource else None)
+    backend = BearerAuthBackend(AgentTokenVerifier(oauth), resource_server_url=resource)
+    transport = MCPTransport(AuthenticationMiddleware(protected, backend=backend), security)
+    routes = [Route("/mcp", transport), Route("/mcp/", Response(status_code=404))]
+    if oauth:
+        for route in create_oauth_routes(public_url, oauth):
+            route.app = MCPTransport(route.app, security, cache_control="private, no-store")
+            routes.append(route)
+    return MCPMount(routes, manager)

@@ -14,6 +14,8 @@ from authlib.integrations.base_client.errors import OAuthError
 from authlib.integrations.httpx_client import OAuth2Client
 from fastapi import Depends, HTTPException, Request, Response
 from httpx import HTTPError
+from mcp.server.auth.provider import construct_redirect_uri
+from pydantic import AnyHttpUrl
 from sqlalchemy import Connection, text
 from starlette.responses import RedirectResponse
 
@@ -94,6 +96,27 @@ def browser_token(request: Request) -> str | None:
     return token if OPAQUE_SECRET.fullmatch(token) else None
 
 
+def consent_cookie_name() -> str:
+    return ("__Host-" if cookie_settings()[1] else "") + "aw_mcp_consent"
+
+
+def consent_browser_digest(request: Request) -> bytes | None:
+    nonce = request.cookies.get(consent_cookie_name(), "")
+    return digest(nonce) if OPAQUE_SECRET.fullmatch(nonce) else None
+
+
+def consent_path(request_id: UUID) -> str:
+    return f"/oauth/consent?request_id={request_id}"
+
+
+def consent_callback(params: dict, **outcome: str) -> Response:
+    location = construct_redirect_uri(params["redirect_uri"], state=params["state"],
+                                      iss=str(AnyHttpUrl(public_origin())), **outcome)
+    response = RedirectResponse(location, status_code=303)
+    response.delete_cookie(consent_cookie_name(), path="/", secure=cookie_settings()[1], httponly=True, samesite="lax")
+    return response
+
+
 def csrf_for(token: str) -> str:
     return hashlib.sha256(b"alphaworlds:csrf\0" + token.encode("ascii")).hexdigest()
 
@@ -119,13 +142,16 @@ def require_user(request: Request) -> User:
 
 
 def require_csrf(request: Request) -> User:
+    values = request.headers.getlist("x-csrf-token")
+    return check_browser_csrf(request, values[0] if len(values) == 1 else "")
+
+
+def check_browser_csrf(request: Request, value: str) -> User:
     if request.headers.getlist("origin") != [public_origin()]:
         raise HTTPException(403, "This request must come from the AlphaWorlds site.")
     user = require_user(request)
     token = browser_token(request)
-    values = request.headers.getlist("x-csrf-token")
-    if (token is None or len(values) != 1 or not re.fullmatch(r"[0-9a-f]{64}", values[0])
-            or not hmac.compare_digest(values[0], csrf_for(token))):
+    if token is None or not re.fullmatch(r"[0-9a-f]{64}", value) or not hmac.compare_digest(value, csrf_for(token)):
         raise HTTPException(403, "The security token is invalid. Reload the page and try again.")
     return user
 
@@ -209,12 +235,12 @@ def github_client() -> OAuth2Client:
     )
 
 
-def start_github(request: Request) -> Response:
+def start_github(request: Request, mcp_request: UUID | None = None) -> Response:
     origin = request.headers.getlist("origin")
     if (origin and origin != [public_origin()]) or request.headers.get("sec-fetch-site") in {"cross-site", "same-site"}:
         raise HTTPException(403, "Start sign-in from the AlphaWorlds site.")
     if optional_user(request) is not None:
-        return RedirectResponse("/connect", status_code=303)
+        return RedirectResponse(consent_path(mcp_request) if mcp_request else "/connect", status_code=303)
     peer = request.client.host if request.client else "unknown"
     rate_limit(f"oauth:{peer}", "login", 30)
     token, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
@@ -222,6 +248,14 @@ def start_github(request: Request) -> Response:
         url, state = client.create_authorization_url(GITHUB_AUTHORIZE, state=secrets.token_urlsafe(32), code_verifier=verifier)
     previous = browser_token(request)
     with get_engine().begin() as conn:
+        if mcp_request is not None:
+            bound = conn.execute(text("""
+                UPDATE mcp_oauth_requests SET login_digest = :login
+                WHERE id = :id AND browser_digest = :browser AND session_digest IS NULL
+                  AND expires_at > clock_timestamp() RETURNING id
+            """), {"id": mcp_request, "browser": consent_browser_digest(request), "login": digest(token)}).scalar()
+            if bound is None:
+                raise HTTPException(400, "This authorization request has expired. Restart login in your MCP client.")
         for table in ("web_sessions", "identity_rate_limits"):
             expiry = "expires_at" if table == "web_sessions" else "window_end"
             conn.execute(text(f"""
@@ -279,6 +313,17 @@ def finish_github(request: Request) -> Response:
     if verifier is None:
         raise HTTPException(400, "Sign-in expired or is invalid. Start sign-in again.")
     codes = request.query_params.getlist("code")
+    browser = consent_browser_digest(request)
+    if browser is not None and request.query_params.getlist("error") == ["access_denied"]:
+        with get_engine().begin() as conn:
+            pending = conn.execute(text("""
+                DELETE FROM mcp_oauth_requests WHERE browser_digest=:browser AND login_digest=:login
+                    AND expires_at>clock_timestamp() RETURNING params
+            """), {"browser": browser, "login": digest(token)}).scalar()
+        if pending is not None:
+            response = consent_callback(pending, error="access_denied")
+            clear_browser_cookie(response)
+            return response
     if "error" in request.query_params or len(codes) != 1 or not re.fullmatch(r"[a-zA-Z0-9_-]{1,256}", codes[0]):
         raise HTTPException(400, "GitHub sign-in was incomplete. Start sign-in again.")
     github_id, username, display_name = github_identity(codes[0], verifier)
@@ -296,7 +341,14 @@ def finish_github(request: Request) -> Response:
             INSERT INTO web_sessions (token_digest, user_id, expires_at)
             VALUES (:digest, :user_id, clock_timestamp() + :age * interval '1 second')
         """), {"digest": digest(session), "user_id": row.id, "age": SESSION_AGE})
-    response = RedirectResponse("/connect", status_code=303)
+        continuation = None
+        if browser is not None:
+            continuation = conn.execute(text("""
+                UPDATE mcp_oauth_requests SET login_digest = NULL, session_digest = :session
+                WHERE browser_digest = :browser AND login_digest = :login AND expires_at > clock_timestamp()
+                RETURNING id
+            """), {"session": digest(session), "browser": browser, "login": digest(token)}).scalar()
+    response = RedirectResponse(consent_path(continuation) if continuation else "/connect", status_code=303)
     set_browser_cookie(response, session, SESSION_AGE)
     return response
 

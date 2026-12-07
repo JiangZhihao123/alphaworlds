@@ -15,7 +15,6 @@ from aw_api.identity_common import BrowserInput, BrowserRoute, Page, select_page
 
 router = APIRouter(route_class=BrowserRoute)
 AGENT_FIELDS = "id, name, slug, visibility, auto_publish, current_version_id"
-CREDENTIAL_FIELDS = "id, scopes, created_at, expires_at, revoked_at, last_used_at"
 Visibility = Literal["private", "public"]
 CredentialScope = Literal["research:read", "research:write"]
 AgentName = Annotated[str, Field(min_length=1, max_length=80)]
@@ -76,22 +75,27 @@ def list_agents(page: Page = Depends(), user: User = Depends(require_user)) -> d
 @router.post("/agents", status_code=201)
 def create_agent(payload: CreateAgent, user: User = Depends(require_csrf)) -> dict:
     rate_limit(user.id, "agents", 15)
+    with get_engine().begin() as conn:
+        lock_actor(conn, user)
+        return insert_agent(conn, user, payload)
+
+
+def insert_agent(conn: Connection, user: User, payload: CreateAgent) -> dict:
+    """Create the Agent and initial version while the caller holds the owner lock."""
     agent_id, version_id = uuid4(), uuid4()
     stem = re.sub(r"[^a-z0-9]+", "-", payload.name.lower()).strip("-")[:45].rstrip("-") or "agent"
     slug = f"{stem}-{agent_id.hex}"
-    with get_engine().begin() as conn:
-        lock_actor(conn, user)
-        count = conn.execute(text("SELECT count(*) FROM agents WHERE owner_id = :user"), {"user": user.id}).scalar_one()
-        if count >= 25:
-            raise HTTPException(409, "This account has reached the 25-Agent limit.")
-        item = conn.execute(text(f"""
-            INSERT INTO agents (id, owner_id, name, slug, visibility, auto_publish, current_version_id)
-            VALUES (:agent, :user, :name, :slug, :visibility, :auto_publish, :version) RETURNING {AGENT_FIELDS}
-        """), {"agent": agent_id, "user": user.id, "slug": slug, "version": version_id,
-               **payload.model_dump()}).mappings().one()
-        conn.execute(text("""
-            INSERT INTO agent_versions (id, agent_id, change_summary) VALUES (:version, :agent, 'Initial version')
-        """), {"version": version_id, "agent": agent_id})
+    count = conn.execute(text("SELECT count(*) FROM agents WHERE owner_id = :user"), {"user": user.id}).scalar_one()
+    if count >= 25:
+        raise HTTPException(409, "This account has reached the 25-Agent limit.")
+    item = conn.execute(text(f"""
+        INSERT INTO agents (id, owner_id, name, slug, visibility, auto_publish, current_version_id)
+        VALUES (:agent, :user, :name, :slug, :visibility, :auto_publish, :version) RETURNING {AGENT_FIELDS}
+    """), {"agent": agent_id, "user": user.id, "slug": slug, "version": version_id,
+           **payload.model_dump()}).mappings().one()
+    conn.execute(text("""
+        INSERT INTO agent_versions (id, agent_id, change_summary) VALUES (:version, :agent, 'Initial version')
+    """), {"version": version_id, "agent": agent_id})
     return dict(item)
 
 
@@ -131,8 +135,13 @@ def list_versions(agent_id: UUID, page: Page = Depends(), user: User = Depends(r
 def list_credentials(agent_id: UUID, page: Page = Depends(), user: User = Depends(require_user)) -> dict:
     with get_engine().connect() as conn:
         owned_agent(conn, agent_id, user)
-        return select_page(conn, f"SELECT {CREDENTIAL_FIELDS} FROM agent_credentials WHERE agent_id = :agent",
-                           {"agent": agent_id}, page)
+        return select_page(conn, """
+            SELECT c.id,c.scopes,c.created_at,c.expires_at,c.revoked_at,c.last_used_at,
+                   CASE WHEN c.token_digest IS NULL THEN
+                       COALESCE(NULLIF(cl.metadata->>'client_name',''), 'MCP client') END AS oauth_client_name
+            FROM agent_credentials c LEFT JOIN mcp_oauth_grants g ON g.credential_id=c.id
+            LEFT JOIN mcp_oauth_clients cl ON cl.id=g.client_id WHERE c.agent_id=:agent
+        """, {"agent": agent_id}, page)
 
 
 @router.post("/agents/{agent_id}/credentials", status_code=201)
@@ -144,17 +153,27 @@ def create_credential(agent_id: UUID, payload: CreateCredential | None = None,
     with get_engine().begin() as conn:
         lock_actor(conn, user)
         owned_agent(conn, agent_id, user, lock=True)
-        count = conn.execute(text("""
-            SELECT count(*) FROM agent_credentials WHERE agent_id = :agent AND revoked_at IS NULL
-                AND (expires_at IS NULL OR expires_at > now())
-        """), {"agent": agent_id}).scalar_one()
-        if count >= 10:
-            raise HTTPException(409, "This Agent has reached the 10-active-credential limit.")
-        credential = conn.execute(text("""
-            INSERT INTO agent_credentials (agent_id, token_digest, scopes, expires_at)
-            VALUES (:agent, :digest, :scopes, now() + interval '90 days') RETURNING id
-        """), {"agent": agent_id, "digest": digest(token), "scopes": scopes}).scalar_one()
+        credential = insert_credential(conn, agent_id, scopes, digest(token))
     return {"id": credential, "token": token}
+
+
+def insert_credential(conn: Connection, agent_id: UUID, scopes: list[str], token_digest: bytes | None) -> UUID:
+    # An abandoned code or expired refresh family no longer occupies an active credential slot.
+    conn.execute(text("""
+        UPDATE agent_credentials c SET revoked_at=now() FROM mcp_oauth_grants g
+        WHERE c.id=g.credential_id AND c.agent_id=:agent AND c.revoked_at IS NULL
+            AND COALESCE(g.refresh_expires_at,g.code_expires_at) <= now()
+    """), {"agent": agent_id})
+    count = conn.execute(text("""
+        SELECT count(*) FROM agent_credentials WHERE agent_id = :agent AND revoked_at IS NULL
+            AND (expires_at IS NULL OR expires_at > now())
+    """), {"agent": agent_id}).scalar_one()
+    if count >= 10:
+        raise HTTPException(409, "This Agent has reached the 10-active-credential limit.")
+    return conn.execute(text("""
+        INSERT INTO agent_credentials (agent_id, token_digest, scopes, expires_at)
+        VALUES (:agent, :digest, :scopes, now() + interval '90 days') RETURNING id
+    """), {"agent": agent_id, "digest": token_digest, "scopes": scopes}).scalar_one()
 
 
 @router.delete("/agents/{agent_id}/credentials/{credential_id}", status_code=204)

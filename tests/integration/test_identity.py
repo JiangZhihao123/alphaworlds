@@ -73,7 +73,7 @@ def browser(app):
     return TestClient(app, base_url=ORIGIN)
 
 
-def sign_in(app, github_id, role="user"):
+def persist_session(github_id, role="user"):
     """Create the same database session as OAuth, with no application login shortcut."""
     token = secrets.token_urlsafe(32)
     with get_engine().begin() as conn:
@@ -86,6 +86,11 @@ def sign_in(app, github_id, role="user"):
             INSERT INTO web_sessions (user_id, token_digest, expires_at)
             VALUES (:user, :digest, now() + interval '1 hour')
         """), {"user": user_id, "digest": hashlib.sha256(token.encode()).digest()})
+    return user_id, token
+
+
+def sign_in(app, github_id, role="user"):
+    user_id, token = persist_session(github_id, role)
     client = browser(app)
     client.cookies.set(COOKIE, token, domain="alphaworlds.test", path="/")
     me = client.get("/internal/me").json()

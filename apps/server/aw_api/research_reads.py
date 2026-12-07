@@ -76,6 +76,7 @@ def cohorts(conn, agent_id, version_id, cursor, limit):
                ) AS recovery
         FROM evaluation_batches b JOIN agent_versions v ON v.id=b.agent_version_id
         WHERE b.agent_id=:agent AND b.release_certified AND b.status='completed' AND b.comparison_key IS NOT NULL
+            AND NOT (b.metrics ? 'unavailable_reason')
         ORDER BY v.created_at,v.id
     """, agent=agent_id).mappings().all()
     return {"items": items, "next_cursor": rows[-1]["id"] if more else None, "points": [dict(p) for p in points]}

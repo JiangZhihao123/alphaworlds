@@ -44,6 +44,8 @@ def _world(world_id, provenance, truth):
 
 def _qualified(evidence: dict, provenance: dict, profile: str) -> DiscoveryCalibration:
     config = provenance["config"]
+    if not isinstance(evidence, dict) or set(evidence) != {*_SPLITS, "profile", "positive_stratum", "path_layout"}:
+        raise ScoringDataError("Invalid registered reference document")
     if (evidence["profile"] != profile or evidence["positive_stratum"] != POSITIVE_STRATUM
             or evidence["path_layout"] != [[512, 1]] * 3
             or (config["mode"], config["n_bars"], config["n_paths"], config["test_bars"], config["n_assets"])
@@ -59,6 +61,13 @@ def _qualified(evidence: dict, provenance: dict, profile: str) -> DiscoveryCalib
     if not rule.qualified:
         raise ScoringDataError("Independent reference audit did not qualify this rule")
     return rule
+
+
+def _unique_fields(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ScoringDataError("Duplicate reference field or world ID")
+    return fields
 
 
 def _binding(conn, pool):
@@ -84,7 +93,7 @@ def freeze_rule(bundle) -> dict:
     source = None
     if pool["kind"] == "controlled" and pool["mode"] == "blind":
         source = os.getenv("AW_CONTROLLED_REFERENCE_FILE")
-    evidence = json.loads(Path(source).read_bytes()) if source else None
+    evidence = json.loads(Path(source).read_bytes(), object_pairs_hook=_unique_fields) if source else None
     requested = storage.digest(storage.json_bytes(evidence)) if source else None
     with get_engine().begin() as conn:
         binding = _binding(conn, pool)

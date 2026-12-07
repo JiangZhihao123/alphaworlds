@@ -8,7 +8,7 @@ x-service: &service
   logging:
     driver: local
     options: {max-size: "2m", max-file: "2"}
-  tmpfs: [/tmp:rw,noexec,nosuid,nodev,size=24m,mode=1777]
+  tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=24m,mode=1777"]
 x-server: &server
   <<: *service
   image: alphaworlds-staging-server:${AW_RELEASE:?missing release SHA}
@@ -38,7 +38,10 @@ services:
     cpus: 0.50
     mem_limit: 640m
     network_mode: none
-    env_file: [/etc/alphaworlds-staging/worker.env]
+    env_file:
+      - /etc/alphaworlds-staging/worker.env
+      - path: /etc/alphaworlds-staging/releases/${AW_RELEASE:?}/worker.env
+        required: false
     command: [python, -m, aw_api.worker]
     volumes:
       - /run/alphaworlds-staging-pg:/run/aw-pg:ro

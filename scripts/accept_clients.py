@@ -1,4 +1,4 @@
-"""Run one training and one blind research assignment on a dedicated test Agent."""
+"""Run native training acceptance, with evolution and a blind retest by default."""
 
 import argparse
 import asyncio
@@ -18,7 +18,7 @@ import httpx
 import numpy as np
 import polars as pl
 
-from accept_clients_native import AcceptanceError, native_client
+from accept_clients_native import TOOLS, AcceptanceError, native_client
 from mcp_client_probe import TOKEN_VAR
 
 
@@ -117,9 +117,12 @@ async def run(args, token):
 
     version = subprocess.check_output([args.client, "--version"], text=True, timeout=10).strip()
     event("start", client=version, application_commit=args.application_commit,
+          workflow="training_only" if args.training_only else "training_evolution_blind",
           runner_sha256=sha(Path(__file__).read_bytes()),
           transport_sha256=sha(Path(__file__).with_name("accept_clients_native.py").read_bytes()))
     async with native_client(args.client, args.url, token) as peer:
+        event("tools_verified", tools=sorted(TOOLS))
+
         async def call(name, arguments, *, denied=False):
             result = await peer.call(name, arguments)
             envelope = result["structuredContent"]
@@ -132,6 +135,15 @@ async def run(args, token):
             require(not result.get("isError") and envelope["ok"] is True, f"{name} failed ({code}).")
             return envelope["data"]
 
+        async def checked_history(*assignments):
+            history = await call("get_research_history", {"limit": 10})
+            for world, submission in assignments:
+                require(any(row["assignment_id"] == world["assignment_id"] and row["mode"] == world["mode"] and
+                            row["agent_version_id"] == world["agent_version_id"] and row["status"] == "completed" and
+                            row["evaluation_id"] == submission["evaluation_id"] for row in history["assignments"]),
+                        "Completed assignment/version missing from research history.")
+            return history
+
         async def research(mode, version_id=None):
             alloc = {"mode": mode, "world_type": "controlled", "request_id": str(uuid4())}
             if version_id:
@@ -143,8 +155,10 @@ async def run(args, token):
             schema = await call("get_world_schema", key)
             frame = await observations(world, schema)
             config = method_path.read_bytes()
+            download = urlsplit(world["download_url"])
             event("observations_verified", mode=mode, **key, world_id=world["world_id"],
                   agent_version_id=world["agent_version_id"], rows=frame.height, columns=frame.width,
+                  download_origin=f"{download.scheme}://{download.netloc}",
                   byte_size=world["manifest"]["byte_size"], sha256=world["manifest"]["sha256"])
             frozen = study(frame, json.loads(config))
             (out / f"{mode}-submission.json").write_bytes(canonical(frozen))
@@ -169,23 +183,31 @@ async def run(args, token):
                 await asyncio.sleep(delay)
 
             feedback = await call("get_feedback", key, denied=mode == "blind")
-            if feedback:
+            if mode == "training":
                 metrics = feedback["evaluation"]
                 require(feedback["mode"] == "training" and feedback["assignment_id"] == key["assignment_id"]
                         and feedback["ground_truth"]["expression"] and feedback["diagnosis"]
                         and metrics == status["metrics"] and metrics["decision"] == frozen["decision"]
                         and metrics["n_paths"] >= 3, "Training feedback does not match this frozen result.")
-                event("training_reveal", family=feedback["ground_truth"]["family"],
-                      n_paths=metrics["n_paths"], recovery=metrics["metrics"]["recovery_pearson"]["value"],
-                      evaluator_version=metrics["evaluator_version"])
+                details = {"n_paths": metrics["n_paths"], "evaluator_version": metrics["evaluator_version"]}
+                if not args.training_only:
+                    details.update(family=feedback["ground_truth"]["family"],
+                                   recovery=metrics["metrics"]["recovery_pearson"]["value"])
+                event("training_reveal", **details)
             return world, submission, feedback
 
         method_path = out / "method.json"
         base = {"minimum_ic": .04, "validation_blocks": 1}
         method_path.write_bytes(canonical(base))
-        (out / "method-initial.json").write_bytes(method_path.read_bytes())
         training, first, feedback = await research("training")
+        if args.training_only:
+            await checked_history((training, first))
+            event("training_only_complete", assignment_id=training["assignment_id"],
+                  agent_version_id=training["agent_version_id"], evaluation_id=first["evaluation_id"])
+            return
+
         # More validation blocks when the revealed target was absent. Both changes alter the retest.
+        (out / "method-initial.json").write_bytes(method_path.read_bytes())
         blocks = 2 if feedback["ground_truth"]["has_target"] else 3
         method_path.write_bytes(canonical({**base, "validation_blocks": blocks}))
         config_hash = sha(method_path.read_bytes())
@@ -197,12 +219,7 @@ async def run(args, token):
         blind, second, _ = await research("blind", child)
         require(blind["world_id"] != training["world_id"] and first["evaluation_id"] != second["evaluation_id"]
                 and blind["assignment_id"] != training["assignment_id"], "Retest is not independent.")
-        history = await call("get_research_history", {"limit": 10})
-        for world, submission in ((training, first), (blind, second)):
-            require(any(row["assignment_id"] == world["assignment_id"] and
-                        row["agent_version_id"] == world["agent_version_id"] and row["status"] == "completed" and
-                        row["evaluation_id"] == submission["evaluation_id"] for row in history["assignments"]),
-                    "Completed assignment/version missing from research history.")
+        history = await checked_history((training, first), (blind, second))
         require(child != training["agent_version_id"] and any(
             row["id"] == child and row["parent_id"] == training["agent_version_id"] and
             row["config_hash"] == config_hash for row in history["versions"]), "Evolution chain mismatch.")
@@ -213,6 +230,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("client", choices=["codex", "claude"])
     parser.add_argument("url")
+    parser.add_argument("--training-only", action="store_true",
+                        help="Finish after verifying one training assignment in research history")
     parser.add_argument("--output", type=Path, required=True, help="New private local evidence directory")
     parser.add_argument("--application-commit", required=True, help="Verified commit deployed at the endpoint")
     args = parser.parse_args()
@@ -228,7 +247,8 @@ def main():
         # Transport/library exceptions can embed signed URLs. Only our fixed error text is printable.
         detail = str(exc) if isinstance(exc, AcceptanceError) else type(exc).__name__
         parser.exit(1, f"Acceptance stopped: {detail}\n")
-    print(f"{args.client} completed training, evolution and blind retest. Evidence in {args.output}")
+    result = "training and history verification" if args.training_only else "training, evolution and blind retest"
+    print(f"{args.client} completed {result}. Evidence in {args.output}")
 
 
 if __name__ == "__main__":

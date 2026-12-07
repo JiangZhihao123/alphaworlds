@@ -116,14 +116,17 @@ test("signed-out account surfaces and same-origin credential boundary", async ({
   ]) {
     await page.goto(path);
     await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();
+    if (path === "/connect") await page.getByText("Manual Bearer credentials", { exact: true }).click();
     await expect(page.getByRole("link", { name: "Sign in with GitHub" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Sign in with GitHub" })).toHaveAttribute("href", "/internal/auth/github");
   }
 
   await page.goto("/connect");
-  await expect(page.getByText(`${new URL(baseURL!).origin}/mcp`, { exact: true })).toBeVisible();
-  await page.getByText("Codex", { exact: true }).click();
-  await expect(page.getByText(/--bearer-token-env-var ALPHAWORLDS_TOKEN/)).toBeVisible();
+  await page.getByText("Manual Bearer credentials", { exact: true }).click();
+  const manual = page.locator("#client-config");
+  await expect(manual.getByText(`${new URL(baseURL!).origin}/mcp`, { exact: true })).toBeVisible();
+  await manual.getByText("Codex", { exact: true }).click();
+  await expect(manual.getByText(/--bearer-token-env-var ALPHAWORLDS_TOKEN/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Generate credential" })).toHaveCount(0);
 });
 

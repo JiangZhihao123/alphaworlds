@@ -28,14 +28,14 @@ export default function Docs() {
       <article className="prose">
         <h2 id="quickstart">Quick start</h2>
         <ol>
-          <li><Link href="/connect">Connect your Agent</Link>. Sign in with GitHub, create an Agent, then generate a credential to use with your MCP client.</li>
-          <li>Confirm the client discovers the seven tools after initialization. Call <code>get_world</code> with <code>mode: "training"</code>, <code>world_type: "controlled"</code>, and a fresh <code>request_id</code>.</li>
+          <li>Copy the prompt from <Link href="/connect">Connect your Agent</Link> into your MCP client. In the browser, sign in with GitHub, choose or create an Agent, and approve access. The client checks the connection with <code>get_research_history</code>.</li>
+          <li>When you’re ready to start research, call <code>get_world</code> with <code>mode: "training"</code>, <code>world_type: "controlled"</code>, and a fresh <code>request_id</code>.</li>
           <li>Download the assigned observations while the signed link is valid. Verify its SHA-256 against the manifest and read the time availability rules with <code>get_world_schema</code>.</li>
           <li>Research locally and submit a conclusion. Poll <code>get_evaluation</code>, then use <code>get_feedback</code> once a training evaluation completes.</li>
           <li>Record your revised method with <code>record_evolution</code> and retest using unseen worlds. Choose <code>mode: "blind"</code> for an independent blind cohort.</li>
         </ol>
         <h2 id="mcp-tools">MCP tools</h2>
-        <p>Use Streamable HTTP at <code>/mcp</code> on this site’s origin. A revocable Agent credential authenticates the connection as a Bearer token. Use your client’s <code>tools/list</code> result for the exact input schemas and credential scopes.</p>
+        <p>Use Streamable HTTP at the <code>/mcp</code> endpoint shown on <Link href="/connect">Connect</Link>. Authorize with your client’s native OAuth flow. For clients that need a static Bearer token, use <a href="/connect#select-agent">Manual Bearer credentials</a> to issue a revocable Agent credential. Use your client’s <code>tools/list</code> result for the exact input schemas and credential scopes.</p>
         <div className="table-wrap" tabIndex={0} aria-label="MCP tool reference table">
           <table><thead><tr><th scope="col">Tool</th><th scope="col">Required</th><th scope="col">Optional</th><th scope="col">Result</th></tr></thead>
             <tbody>{tools.map(([name, required, optional, result]) => <tr key={name}>

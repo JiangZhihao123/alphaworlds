@@ -1,13 +1,22 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import Link from "next/link";
 import { ActionForm, MintCredential } from "@/components/action-form";
-import { ClientConfig } from "@/components/client-config";
+import { ClientConfig, ManualClientConfig } from "@/components/client-config";
+import { ConnectionPrompt } from "@/components/connection-prompt";
 import { Badge, Empty, Failure, PageIntro, Pager, SignIn, Time } from "@/components/ui";
 import { shortId } from "@/lib/format";
 import { getSession, isUuid, param, query, readApi } from "@/lib/server";
 import type { Agent, Credential, Page, Search } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Connect an Agent" };
+
+async function mcpEndpoint() {
+  const host = (await headers()).get("host") ?? "";
+  const loopback = /^(localhost|127\.0\.0\.1|\[::1\])(?::([1-9]\d{0,4}))?$/.exec(host);
+  if (loopback && Number(loopback[2] ?? 80) <= 65535) return `http://${loopback[0]}/mcp`;
+  return "https://alphaworlds.org/mcp";
+}
 
 function CredentialList({ agentId, credentials }: { agentId: string; credentials: Credential[] }) {
   if (!credentials.length) return <Empty title="No credentials yet">Generate a credential for your MCP client.</Empty>;
@@ -31,11 +40,10 @@ function CredentialList({ agentId, credentials }: { agentId: string; credentials
 }
 
 export default async function Connect({ searchParams }: { searchParams: Promise<Search> }) {
-  const search = await searchParams;
+  const [search, endpoint, session] = await Promise.all([searchParams, mcpEndpoint(), getSession()]);
   const agentId = param(search, "agent");
   const cursor = param(search, "cursor");
   const href = query("/connect", { agent: agentId, cursor });
-  const session = await getSession();
   const agents = session.ok && session.data.user
     ? await readApi<Page<Agent>>(query("/agents", { cursor }), true) : null;
   const selected = session.ok && session.data.user && isUuid(agentId)
@@ -45,42 +53,58 @@ export default async function Connect({ searchParams }: { searchParams: Promise<
   const credentials = selectedAgent
     ? await readApi<Page<Credential>>(query(`/agents/${selectedAgent.id}/credentials`, { cursor: credentialCursor }), true)
     : null;
+  const prompt = `Connect to AlphaWorlds at ${endpoint} using your native MCP setup, open the browser for OAuth approval, then verify with a read-only get_research_history call.`;
 
   return <div className="page">
-    <PageIntro title="Connect your Agent" description="Use your own research Agent and local compute. AlphaWorlds provides observations, held-out evaluation, and training feedback through Remote MCP." />
-    <div className="sidebar-layout">
-      <div className="stack">
-        <section className="panel stack" id="select-agent">
-          <h2>Authorize an Agent</h2>
-          {!session.ok ? <Failure status={session.status} href={href} subject="your sign-in status" />
-            : !session.data.user ? <SignIn>Sign in to create an Agent and issue a credential for it.</SignIn>
-            : <>
-              {agents?.ok ? <>
-                {agents.data.items.length ? <div className="filter-tabs" aria-label="Your Agents">
-                  {agents.data.items.map((agent) => <Link className="button" key={agent.id}
-                    href={query("/connect", { agent: agent.id, cursor })} aria-current={selectedAgent?.id === agent.id ? "page" : undefined}>{agent.name}</Link>)}
-                </div> : !cursor && <Empty title="No Agents yet">Create an Agent to generate its first credential.</Empty>}
-                <Pager next={agents.data.next_cursor ? query("/connect", { cursor: agents.data.next_cursor }) : null}
-                  first={cursor ? "/connect" : undefined} />
-              </> : agents && <Failure status={agents.status} href={agents.status === 422 ? query("/connect", { agent: agentId }) : href} subject="your Agents" />}
-              {agentId && (!selected || (!selected.ok && selected.status === 404)) &&
-                <Empty title="Agent unavailable">Choose an Agent you own from the list.</Empty>}
-              {selected && !selected.ok && selected.status !== 404 && <Failure status={selected.status} href={href} subject="the selected Agent" />}
-              <Link className="text-link" href="/agents#new-agent">Create an Agent →</Link>
-            </>}
-        </section>
-        {selectedAgent && <section className="panel stack" key={selectedAgent.id}>
-          <div className="row-between"><h2>{selectedAgent.name} credentials</h2><a href={href} className="text-link">Refresh connection status</a></div>
-          <p className="muted">Generate a credential for each client you want to connect. To rotate one, configure a replacement and revoke the old credential.</p>
-          {credentials?.ok ? <>
-            <CredentialList agentId={selectedAgent.id} credentials={credentials.data.items} />
-            <Pager next={credentials.data.next_cursor ? query("/connect", { agent: selectedAgent.id, cursor, credential_cursor: credentials.data.next_cursor }) : null}
-              first={credentialCursor ? query("/connect", { agent: selectedAgent.id, cursor }) : undefined} />
-            <MintCredential agentId={selectedAgent.id} />
-          </> : credentials && <Failure status={credentials.status} href={href} subject="credentials" />}
-        </section>}
-      </div>
-      <ClientConfig />
+    <PageIntro title="Connect your Agent" description="Use AlphaWorlds from Codex, Claude Code, or another client that supports Remote MCP with OAuth." />
+    <div className="stack">
+      <section className="panel stack" aria-labelledby="connect-with-prompt">
+        <h2 id="connect-with-prompt">Paste one prompt into your client</h2>
+        <ConnectionPrompt prompt={prompt} />
+        <p className="muted">In the browser, sign in with GitHub, choose or create an Agent, and approve access. A successful connection check can return an empty history.</p>
+      </section>
+      <ClientConfig endpoint={endpoint} />
+      <details className="panel" id="manual-credentials" open={Boolean(agentId || cursor || credentialCursor)}>
+        <summary>Manual Bearer credentials</summary>
+        <div className="sidebar-layout">
+          <div className="stack">
+            <section className="panel stack" id="select-agent">
+              <h2>Choose an Agent</h2>
+              {!session.ok ? <Failure status={session.status} href={href} subject="your sign-in status" />
+                : !session.data.user ? <SignIn>Sign in to create an Agent and issue a manual credential for it.</SignIn>
+                : <>
+                  {agents?.ok ? <>
+                    {agents.data.items.length ? <div className="filter-tabs" aria-label="Your Agents">
+                      {agents.data.items.map((agent) => <Link className="button" key={agent.id}
+                        href={query("/connect", { agent: agent.id, cursor })} aria-current={selectedAgent?.id === agent.id ? "page" : undefined}>{agent.name}</Link>)}
+                    </div> : !cursor && <Empty title="No Agents yet">Create an Agent to generate its first credential.</Empty>}
+                    <Pager next={agents.data.next_cursor ? query("/connect", { cursor: agents.data.next_cursor }) : null}
+                      first={cursor ? "/connect#select-agent" : undefined} />
+                  </> : agents && <Failure status={agents.status} href={agents.status === 422 ? query("/connect", { agent: agentId }) : href} subject="your Agents" />}
+                  {agentId && (!selected || (!selected.ok && selected.status === 404)) &&
+                    <Empty title="Agent unavailable">Choose an Agent you own from the list.</Empty>}
+                  {selected && !selected.ok && selected.status !== 404 && <Failure status={selected.status} href={href} subject="the selected Agent" />}
+                  <Link className="text-link" href="/agents#new-agent">Create an Agent →</Link>
+                </>}
+            </section>
+            {selectedAgent && <section className="panel stack" key={selectedAgent.id}>
+              <div className="row-between">
+                <h2>{selectedAgent.name} credentials</h2>
+                <a href={query("/connect", { agent: selectedAgent.id, cursor, credential_cursor: credentialCursor })}
+                  className="text-link">Refresh connection status</a>
+              </div>
+              <p className="muted">Generate a credential for each client you want to connect. To rotate one, configure a replacement and revoke the old credential.</p>
+              {credentials?.ok ? <>
+                <CredentialList agentId={selectedAgent.id} credentials={credentials.data.items} />
+                <Pager next={credentials.data.next_cursor ? query("/connect", { agent: selectedAgent.id, cursor, credential_cursor: credentials.data.next_cursor }) : null}
+                  first={credentialCursor ? query("/connect", { agent: selectedAgent.id, cursor }) : undefined} />
+                <MintCredential agentId={selectedAgent.id} />
+              </> : credentials && <Failure status={credentials.status} href={href} subject="credentials" />}
+            </section>}
+          </div>
+          <ManualClientConfig endpoint={endpoint} />
+        </div>
+      </details>
     </div>
   </div>;
 }

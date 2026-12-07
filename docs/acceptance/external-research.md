@@ -41,3 +41,9 @@ UTC client clocks below bracket each call. Acquisition rows include download tim
 No source or operator data, external dataset, extra model invocation or public post was used. The credential and signed URLs were excluded from this note and redacted trace.
 
 After research calls drained, the credential owner reported revoking the acceptance credential and verifying HTTP 401. Revocation verification trace `fe606790-370d-4d90-9df3-4790c88388ec`.
+
+## Paired offline replay of the frozen revision
+
+On 2026-12-08 (Asia/Shanghai) both archived predictors were scored on the same 60 new local Controlled blind worlds, with 10 worlds per supported mechanism, single asset, three hidden paths of 512 bars per world, target IC 0.10 for signal worlds and 0 for nulls. Deterministic world IDs and seeds, the comparison metric and panel size were set before scoring. The archived source hashes match the table above. The vectorized formulas matched the actual programs exactly on 64 successive visible training bars each.
+
+The revision reduced mean squared next-return error in 13 of 60 worlds. The mean within-world percentage change in error was +0.1573% (world-resampled percentile interval +0.0970% to +0.2192%). This is a replay of one specific change to a frozen predictor across newly generated markets. It does not test whether training improves an Agent's ability to investigate each new market or whether any gains transfer to real prices. Run from the repository root with `PYTHONPATH=packages/alphaworlds-core/src python scripts/compare_frozen_revision.py`.

@@ -1,6 +1,6 @@
 # Production configuration and first admission
 
-The production Compose project is `alphaworlds-production`. Only the founder can select the public hostname. The deployment uses the existing host Nginx and an already issued hostname-specific certificate. This repository contains templates and a read-only first-install preflight. A public cutover needs separate approval.
+The production Compose project is `alphaworlds-production`. Use a hostname controlled by the project, the existing host Nginx and a valid certificate for that hostname. The first-install preflight checks DNS ownership and conflicts with existing virtual hosts. Public admission follows the release checks under the operator's deployment authorization.
 
 ## Project settings
 
@@ -13,7 +13,7 @@ The production Compose project is `alphaworlds-production`. Only the founder can
 
 ## DNS and existing Nginx ownership
 
-Once the founder approves the exact hostname, generate a fresh challenge with `openssl rand -hex 16`. The authorized DNS operator publishes `_alphaworlds-deploy.<approved-host> TXT "alphaworlds=<challenge>"` and direct A/AAAA records for precisely the approved origin addresses. The challenge proves current DNS write control. Ownership of any existing project vhost must also be resolved. Obtain a valid certificate through the existing approved project certificate procedure at `/etc/letsencrypt/live/<approved-host>/{fullchain.pem,privkey.pem}`.
+Once the project controls the exact hostname, generate a fresh challenge with `openssl rand -hex 16`. The authorized DNS operator publishes `_alphaworlds-deploy.<approved-host> TXT "alphaworlds=<challenge>"` and direct A/AAAA records for the project's origin addresses. The challenge proves current DNS write control. Check ownership of any existing project vhost and obtain the hostname's certificate at `/etc/letsencrypt/live/<approved-host>/{fullchain.pem,privkey.pem}`.
 
 On the server, using the reviewed checkout, run the following with the actual hostname, challenge and **all** approved IP addresses. It only emits the candidate config to standard output.
 

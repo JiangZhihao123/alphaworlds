@@ -32,13 +32,30 @@ smoke() {
         -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' http://127.0.0.1:18440/mcp) || return 1
     [[ $code == 401 ]]
 }
+quiesce_live() {
+    local active
+    active=$(docker ps -q --filter label=com.docker.compose.project=alphaworlds-staging --filter label=com.docker.compose.oneoff=True)
+    [[ -z $active ]] || { echo 'Finish the project one-off and run --resume' >&2; exit 1; }
+    systemctl stop "$gateway"
+    "${compose[@]}" down --timeout 135
+    # A separately invoked generator or administrative job must finish before cloning.
+    active=$(docker ps -q --filter label=com.docker.compose.project=alphaworlds-staging)
+    if [[ -n $active ]]; then
+        echo 'Project one-off container active; finish it and run --resume' >&2; exit 1
+    fi
+    systemctl stop "$pg"
+}
 start_live() {
     systemctl start "$pg"
     if [[ $AW_RELEASE != - ]]; then
-        "${compose[@]}" up -d --no-deps --wait --wait-timeout 120 api web
-        systemctl enable --now "$gateway"
-        smoke
-        "${compose[@]}" up -d --no-deps --wait --wait-timeout 60 worker
+        if ! "${compose[@]}" up -d --no-deps --wait --wait-timeout 120 api web ||
+           ! systemctl enable --now "$gateway" || ! smoke ||
+           ! "${compose[@]}" up -d --no-deps --wait --wait-timeout 60 worker; then
+            systemctl stop "$gateway"
+            "${compose[@]}" stop worker api web
+            echo 'Selected database retained; repair the project services and run --resume' >&2
+            return 1
+        fi
     fi
 }
 # Re-enterable after power loss. Only a durable commit may move the canonical PGDATA.
@@ -74,6 +91,9 @@ if [[ $1 == --resume ]]; then
     if [[ -d $hold ]]; then
         read -r prev target < "$hold/releases"
         export AW_RELEASE=$target
+        # Interruption can occur just after hold is published, before the old
+        # restartable containers were removed. Reestablish the fence first.
+        quiesce_live
         finish
     elif [[ -d $base/releases/finished ]]; then
         # Admission may already have allowed real writes. Start the selected version only.
@@ -112,18 +132,13 @@ avail_kb=$(awk '$1=="MemAvailable:" {print $2}' /proc/meminfo)
 (( free_kb > 2*db_kb + 2*1024*1024 && avail_kb >= 1024*1024 )) ||
     { echo 'Insufficient space for a migrated clone and 2 GiB reserve, or available RAM below 1 GiB' >&2; exit 1; }
 # The project PG installer creates no external tablespaces, WAL or config symlinks.
-[[ -z $(find "$db" -type l -print -quit) ]] || { echo 'External PGDATA links require a coordinated snapshot' >&2; exit 1; }
+external_link=$(find "$db" -type l -print -quit)
+[[ -z $external_link ]] || { echo 'External PGDATA links require a coordinated snapshot' >&2; exit 1; }
 mkdir -p "$base/releases/preparing"
 printf '%s %s\n' "$prev" "$target" > "$base/releases/preparing/releases"
 mv -T "$base/releases/preparing" "$hold"
 sync -f "$base"
-systemctl stop "$gateway"
-"${compose[@]}" down --timeout 135
-# A separately invoked generator or administrative job must finish before cloning.
-if [[ -n $(docker ps -q --filter label=com.docker.compose.project=alphaworlds-staging) ]]; then
-    echo 'Project one-off container active; finish it and run --resume' >&2; exit 1
-fi
-systemctl stop "$pg"
+quiesce_live
 [[ ! -e $db/postmaster.pid ]]
 cp -a --reflink=auto "$db" "$clone"
 systemctl start "$trialpg"

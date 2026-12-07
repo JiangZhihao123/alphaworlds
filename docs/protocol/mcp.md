@@ -90,10 +90,10 @@ Successful tool results carry `ok: true`, `schema_version`, `trace_id`, and `dat
 
 Set `PUBLIC_BASE_URL` to the public HTTPS origin. The gateway must preserve the public `Host` and forward `Origin` and `Authorization` on `/mcp`. Native clients may omit `Origin`. A supplied origin must match the configured origin. Invalid origins receive 403 and invalid hosts receive 421. The slash variant returns 404. The transport responds with JSON over POST, uses no MCP session ID, and sets `Cache-Control: no-store`. Use the assignment ID and mutation request IDs to resume research after disconnects. [MCP transport specification](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)
 
-Run the conformance tests against a dedicated PostgreSQL database migrated to Alembic head. The tests issue disposable credentials for two Agents and connect using the real Python MCP client over loopback TCP.
+Run the conformance tests against a dedicated PostgreSQL database migrated to Alembic head. Set `MCP_TEST_DATABASE_URL` to that database. The tests issue disposable credentials for two Agents and connect using the real Python MCP client over loopback TCP.
 
 ```sh
-MCP_TEST_DATABASE_URL="$DATABASE_URL" uv run --locked pytest -q tests/integration/test_mcp.py
+uv run --locked pytest -q tests/integration/test_mcp.py
 ```
 
 Run the native client probes against the isolated endpoint. They use disposable client configurations and execute no model turns. The Codex probe discovers tools and calls research history through the local app server. The Claude Code probe uses its native MCP health check.
@@ -105,9 +105,11 @@ uv run --locked python scripts/mcp_client_probe.py claude https://alphaworlds.ex
 
 | Client | Version | Verification | Research acceptance |
 | --- | --- | --- | --- |
-| Official Python SDK | 1.30.0 | Live Streamable HTTP initialization, seven schemas, auth failures and structured validation errors | Full research workflow requires integrated staging. |
-| Codex CLI | 0.174.0 | Native tool discovery and direct tool invocation against a transport fixture with real PostgreSQL credentials | Full research workflow requires integrated staging. |
-| Claude Code | 2.1.336 | Native MCP connected status against the same authenticated transport fixture | Full research workflow requires an authorized Claude Code session on integrated staging. |
+| Official Python SDK | 1.30.0 | Protocol 2025-11-25, seven schemas, structured validation, two-Agent isolation, scope enforcement, revocation, idempotent evolution and history | Full research workflow requires integrated staging. |
+| Codex CLI | 0.174.0 | Native discovery of seven tools and a direct research history call against PostgreSQL-backed services | Full research workflow requires integrated staging. |
+| Claude Code | 2.1.336 | Bearer-authenticated native MCP connected status | Full research workflow requires an authorized Claude Code session on integrated staging. |
 | OpenClaw and other clients | Unverified | Compatibility depends on support for Streamable HTTP and an Authorization header | Pending. |
+
+Verified on 2026-12-07 using Python 3.12.12, Uvicorn on loopback and PostgreSQL 16.11.
 
 AC-02 requires a native client run through allocation, verified download, submission, evaluation and training feedback for both Codex and Claude Code. A connection probe covers transport acceptance. Run AC-02 on staging with disposable Agent credentials and the user's authorized inference budget.

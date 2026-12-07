@@ -39,3 +39,18 @@ Six duplicate directories were removed after individual locked verification. The
 The latest archive was 206,782,433 bytes. Fourteen daily copies of that size alone would occupy 2,894,954,062 bytes. At the measured post-reclamation free space, the backup preflight required 2,457,570,094 bytes (current object tree, database size, 32 MiB allowance and the 2 GiB reserve). This is a point-in-time capacity check on a shared volume. A 16-day isolated fixture exercised daily rotation, retaining the latest two server copies and all fourteen in-window off-site snapshots. Other fixtures covered the exact UTC expiry instant, altered files or manifests, missing storage, wrong volume identity, partial deletion and preservation of unrelated files. Four pre-existing encrypted drill copies remain on the operator's internal disk until their scheduled expiry.
 
 The LaunchAgent runs at operator login and hourly thereafter. Successful off-site updates require the logged-in Mac, pinned SSD, local SSH proxy, verified us-2 host and original recovery key. If the SSD or its contents change, in-window VPS copies accumulate and a future backup can fail the reserve check. The 14-day retention rule applies to all locations, including the last off-site copy. Disconnected media expire on reconnection. [Installation, recovery and verification](../runbooks/ops.md#备份恢复与监控)
+
+## Restored-cohort fix on 7 December, 12:04 UTC
+
+Private staging admitted `858e88fa53850d8650ace6bd274bdf1f843b7173` on schema `0007_blind_archives`. A completed, uncertified matched cohort can now close with an empty public comparison key after restore. The release suite exercised this case with 20 worlds. The staging rollout used existing records and the guarded migration. Both gateway paths served the homepage, readiness passed, and anonymous MCP returned 401.
+
+The candidate worker verified its shipped Python sources against the release commit and revalidated the frozen Linux reference using an existing Controlled blind world. Its numerical environment, independent audit and canonical evidence digest matched the qualification above. Before and after cutover, full-row digests matched for eleven tables covering all 84 worlds, seven completed evaluations, their private scores and runtime pins, the blind archives and the job history. Eligible ordinary stock was 20 Controlled and 20 Realistic. The admitted worker read the release-specific reference from local storage.
+
+The project had zero outstanding jobs at admission, 3.07 GiB of free disk and 1,830 MiB of available RAM. Each incremental image import passed its own free-space threshold of twice the image size plus 2 GiB. The pre-cutover checkpoint at 12:03:29 passed off-host ciphertext and manifest verification in the enrolled staging vault. The `88763fa1` server and Web images remain available for recovery.
+
+The following Linux AMD64 images are tagged locally for a separately approved production release. Both use the full commit above as their tag.
+
+| Repository | OCI manifest digest |
+| --- | --- |
+| `alphaworlds-production-server` | `sha256:658c9d3980a1f05d0de6d4ac9ab7d9e238c9aa00ec22922cc6529e22e090f1d6` |
+| `alphaworlds-production-web` | `sha256:743783f252c6d299626e363e77e27be88f32a74e374e4c2b2460d1f468cff3e1` |

@@ -31,11 +31,6 @@ TTL_SECONDS = 900
 router = APIRouter()
 PRICE_FIELDS = frozenset(("open", "high", "low", "close", "volume"))
 OBSERVABLE_FIELDS = PRICE_FIELDS | {"row_id", "asset_id", "timestamp", "funding_rate", "open_interest"}
-MANIFEST_FIELDS = frozenset((
-    "schema_version", "world_id", "mode", "world_type", "frequency", "target_horizon",
-    "columns", "temporal_rules", "predictor_contract", "evaluation_rules", "row_count", "asset_count",
-    "attribution", "source_attribution", "data_attribution", "data_license",
-))
 
 
 def json_bytes(value: object) -> bytes:
@@ -78,18 +73,39 @@ def _bucket(kind: Kind) -> str:
     return os.environ[f"AW_R2_{kind.upper()}_BUCKET"]
 
 
-def _read(kind: Kind, key: str) -> bytes:
+def _limit(kind: Kind, key: str) -> int:
+    if key.endswith(".parquet"):
+        return 128 * 1024 * 1024
+    return (2 if kind == "predictor" else 8) * 1024 * 1024
+
+
+def _read(kind: Kind, key: str, *, expected_size: int | None = None) -> bytes:
+    limit = _limit(kind, key) if expected_size is None else min(expected_size, _limit(kind, key))
     if _backend() == "filesystem":
-        return _path(kind, key).read_bytes()
-    body = _r2_client(kind).get_object(Bucket=_bucket(kind), Key=key)["Body"]
+        body = _path(kind, key).open("rb")
+        size = os.fstat(body.fileno()).st_size
+    else:
+        response = _r2_client(kind).get_object(Bucket=_bucket(kind), Key=key)
+        body, size = response["Body"], response["ContentLength"]
     try:
-        return body.read()
+        if size > limit or (expected_size is not None and size != expected_size):
+            raise OSError("Stored artifact length failed verification")
+        result = BytesIO()
+        while chunk := body.read(min(1024 * 1024, size - result.tell() + 1)):
+            result.write(chunk)
+            if result.tell() > size:
+                raise OSError("Stored artifact exceeds its declared length")
+        if result.tell() != size:
+            raise OSError("Incomplete stored artifact")
+        return result.getvalue()
     finally:
         body.close()
 
 
 def _put(kind: Kind, key: str, body: bytes, content_type: str) -> str:
     """First writer publishes a complete object. A retry must verify identical bytes."""
+    if len(body) > _limit(kind, key):
+        raise ValueError("Artifact exceeds the storage contract")
     checksum = digest(body)
     if _backend() == "filesystem":
         path = _path(kind, key)
@@ -113,7 +129,7 @@ def _put(kind: Kind, key: str, body: bytes, content_type: str) -> str:
         except ClientError as exc:
             if exc.response["ResponseMetadata"]["HTTPStatusCode"] != 412:
                 raise
-    if not hmac.compare_digest(digest(_read(kind, key)), checksum):
+    if not hmac.compare_digest(digest(_read(kind, key, expected_size=len(body))), checksum):
         raise OSError("Stored artifact failed SHA-256 verification")
     return checksum
 
@@ -194,6 +210,8 @@ def _parquet_bytes(frame: pl.DataFrame) -> bytes:
 
 def store_world(world_id: UUID, bundle) -> tuple[dict, str]:
     """Verify the published observations and all private objects before publishing the DB pointer."""
+    from alphaworlds_core.worlds import build_manifest
+
     if str(bundle.manifest["world_id"]) != str(world_id):
         raise ValueError("World identifiers do not match")
     training = bundle.manifest["mode"] == "training"
@@ -202,7 +220,13 @@ def store_world(world_id: UUID, bundle) -> tuple[dict, str]:
         raise ValueError("Unexpected field in public observations")
     if len(bundle.paths) < 3:
         raise ValueError("A world requires three independent test paths")
-    manifest = {k: v for k, v in bundle.manifest.items() if k in MANIFEST_FIELDS}
+    # Reconstruct every nested public field from the observed frame and the versioned rules.
+    # A future diagnostic added to a generator's manifest cannot flow into a blind assignment.
+    manifest = build_manifest(world_id=world_id, mode=bundle.manifest["mode"],
+                              world_type=bundle.manifest["world_type"], observations=bundle.observations)
+    if manifest["world_type"] == "realistic":
+        from alphaworlds_core.realistic_market import CREDIT
+        manifest["attribution"] = {**CREDIT, "creators": list(CREDIT["creators"])}
     obs = _parquet_bytes(bundle.observations)
     checksum = _put("observation", _observation_key(world_id), obs, "application/octet-stream")
     manifest.update(row_count=bundle.observations.height, byte_size=len(obs), sha256=checksum)

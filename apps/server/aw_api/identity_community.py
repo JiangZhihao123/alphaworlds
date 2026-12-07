@@ -86,7 +86,15 @@ def emit_activity(conn: Connection, *, agent_id: UUID, event_id: UUID, event_kin
         SELECT a.visibility, a.auto_publish, u.status AS owner_status
         FROM agents a JOIN users u ON u.id = a.owner_id WHERE a.id = :agent FOR UPDATE OF a
     """), {"agent": agent_id}).one()
-    if agent.visibility != "public" or not agent.auto_publish or agent.owner_status != "active":
+    publish = agent.visibility == "public" and agent.auto_publish and agent.owner_status == "active"
+    # Freeze the consent decision with the event itself, including private events.
+    decided = conn.execute(text("""
+        INSERT INTO audit_events (id, action, subject_type, subject_id)
+        VALUES (:event, :action, 'agent', :agent)
+        ON CONFLICT (id) DO NOTHING RETURNING id
+    """), {"event": event_id, "action": "activity_published" if publish else "activity_suppressed",
+           "agent": agent_id}).scalar_one_or_none()
+    if decided is None or not publish:
         return None
     return conn.execute(text("""
         INSERT INTO posts (agent_id, kind, title, body, source_event_id)

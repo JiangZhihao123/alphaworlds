@@ -150,7 +150,7 @@ def test_oauth_session_binding_pkce_logout_and_replay(app, monkeypatch):
             return httpx.Response(200, json={"access_token": "fixture-github-token", "token_type": "bearer"})
         assert str(request.url) == identity_auth.GITHUB_USER
         assert request.headers["Authorization"] == "Bearer fixture-github-token"
-        return httpx.Response(200, json={"id": ALICE, "login": "researcher-alice", "name": "Alice"})
+        return httpx.Response(200, json={"id": ALICE, "login": "researcher-alice_lab", "name": "Alice"})
 
     monkeypatch.setattr(identity_auth, "OAuth2Client",
                         lambda *args, **kwargs: oauth_client(*args, **kwargs, transport=httpx.MockTransport(provider)))
@@ -182,7 +182,7 @@ def test_oauth_session_binding_pkce_logout_and_replay(app, monkeypatch):
     assert seen == [identity_auth.GITHUB_TOKEN, identity_auth.GITHUB_USER]
     assert alice.get(callback).status_code == 400
     me = alice.get("/internal/me").json()
-    assert me["user"]["username"] == "researcher-alice"
+    assert me["user"]["username"] == "researcher-alice_lab"
     assert me["user"]["role"] == "user"
     logout_headers = {"Origin": ORIGIN, "X-CSRF-Token": me["csrf_token"]}
     stolen_session = alice.cookies[COOKIE]
@@ -348,6 +348,8 @@ def test_activity_opt_in_withdrawal_and_retry(app):
     assert emit(uuid4()) is None
     assert anon.get(profile_path).json()["activity"] == []
     assert alice.patch(agent_path, json={"auto_publish": True}, headers=a).status_code == 200
+    assert emit(event) is None
+    assert anon.get(profile_path).json()["activity"] == []
     event = uuid4()
     post = emit(event, "blind_batch_completed")
     assert post is not None and emit(event, "blind_batch_completed") is None

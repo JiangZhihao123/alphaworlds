@@ -1,7 +1,6 @@
 import hashlib
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
-from types import SimpleNamespace
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -25,13 +24,13 @@ def filesystem(tmp_path, monkeypatch):
 
 
 def packet(wid):
-    public = pl.DataFrame({"row_id": ["first"], "asset_id": ["asset"],
-                           "timestamp": [100], "feature_00": [0.4]})
-    hidden = public.with_columns(pl.lit(1.).alias("target_return"), pl.lit(.5).alias("oracle"),
-                                 pl.lit(3.).alias("background_return"))
-    return SimpleNamespace(observations=public, paths=[hidden] * 3,
-                           manifest={"world_id": str(wid), "mode": "blind", "seed": 1234},
-                           truth={"family": "test"}, provenance={"seed": 1234})
+    from alphaworlds_core.worlds import generate_controlled
+    bundle = generate_controlled(world_id=wid, seed=1234, mode="blind", family="linear",
+                                 target_ic=.1, n_bars=64, test_bars=64)
+    bundle.manifest["seed"] = 1234
+    bundle.manifest["evaluation_rules"]["calibration"] = {"family": "linear", "seed": 1234}
+    bundle.manifest["columns"][0]["description"] = "confidential diagnostic"
+    return bundle
 
 
 def test_signed_download_is_one_observation_only(filesystem):
@@ -40,6 +39,8 @@ def test_signed_download_is_one_observation_only(filesystem):
     manifest, ref = storage.store_world(wid, bundle)
     stored = storage.read_world(wid, ref)
     assert "seed" not in manifest and stored.truth == bundle.truth
+    assert "calibration" not in manifest["evaluation_rules"]
+    assert "confidential diagnostic" not in str(manifest)
     assert storage.predictor_inputs(stored.paths[0]).columns == bundle.observations.columns
     app = FastAPI()
     app.include_router(storage.router)

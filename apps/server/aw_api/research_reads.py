@@ -29,21 +29,32 @@ def feedback(conn, agent_id, assignment_id):
     return {**result, "assignment_id": assignment_id}
 
 
-def batch(conn, agent_id, batch_id):
-    row = query(conn, """
+def _batches(conn, agent_id, batch_ids):
+    if not batch_ids:
+        return []
+    rows = query(conn, """
         SELECT b.id AS batch_id,b.agent_version_id,b.world_type,b.evaluator_version,b.target_count,
                b.status,b.metrics,b.created_at,b.completed_at,
                (SELECT count(*) FROM assignments a WHERE a.batch_id=b.id AND a.status='completed') AS completed_count
-        FROM evaluation_batches b WHERE b.id=:batch AND b.agent_id=:agent
-    """, agent=agent_id, batch=batch_id).mappings().first()
-    if row is None:
+        FROM evaluation_batches b WHERE b.id=ANY(CAST(:ids AS uuid[])) AND b.agent_id=:agent
+        ORDER BY b.created_at DESC,b.id DESC
+    """, agent=agent_id, ids=batch_ids).mappings()
+    results = []
+    for row in rows:
+        item = dict(row)
+        item["comparison_key"] = None
+        item["progress"] = row["completed_count"] / row["target_count"]
+        if row["status"] == "open":
+            item["retry_after_seconds"] = 10
+        results.append(item)
+    return results
+
+
+def batch(conn, agent_id, batch_id):
+    rows = _batches(conn, agent_id, [batch_id])
+    if not rows:
         raise not_found("Evaluation batch")
-    result = dict(row)
-    result["comparison_key"] = None
-    result["progress"] = row["completed_count"] / row["target_count"]
-    if row["status"] == "open":
-        result["retry_after_seconds"] = 10
-    return result
+    return rows[0]
 
 
 def evaluation(conn, agent_id, evaluation_id):
@@ -107,7 +118,7 @@ def history(conn, agent_id, args):
                      WHERE s.assignment_id=a.id ORDER BY s.revision DESC LIMIT 1
                  ) latest ON true LEFT JOIN training_reports tr ON tr.evaluation_id=latest.id AND a.mode='training'""",
     )
-    batches = [batch(conn, agent_id, key) for key in dict.fromkeys(r["batch_id"] for r in rows if r["batch_id"])]
+    batches = _batches(conn, agent_id, list({r["batch_id"] for r in rows if r["batch_id"]}))
     # Include versions referenced on this page and recent versions that have no assignments yet.
     version_ids = list({r["agent_version_id"] for r in rows})
     versions = query(conn, """

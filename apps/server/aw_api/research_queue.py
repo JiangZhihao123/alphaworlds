@@ -3,6 +3,7 @@
 import secrets
 from uuid import UUID
 
+from alphaworlds_core.scoring_contracts import EVALUATOR_VERSION
 from sqlalchemy import Connection
 
 from .db import get_engine
@@ -114,13 +115,14 @@ def claim_job(*, lease_seconds: int = 60, job_type: str | None = None) -> dict |
                         SELECT 1 FROM evaluations e JOIN assignments a ON a.id=e.assignment_id
                         JOIN agents g ON g.id=a.agent_id JOIN users u ON u.id=g.owner_id
                         LEFT JOIN research_account_controls ac ON ac.owner_id=u.id
-                        WHERE e.id=j.target_id AND u.status='active' AND ac.paused IS NOT true))
+                        WHERE e.id=j.target_id AND e.evaluator_version=:evaluator
+                            AND u.status='active' AND ac.paused IS NOT true))
                 ORDER BY j.next_run_at,j.created_at,j.id LIMIT 1 FOR UPDATE OF j SKIP LOCKED
             )
             UPDATE jobs j SET status='running',attempts=j.attempts+1,lease_token=gen_random_uuid(),
                 lease_until=clock_timestamp()+:duration*interval '1 second',updated_at=clock_timestamp()
             FROM candidate c WHERE c.id=j.id RETURNING j.id,j.type,j.target_id,j.lease_token,j.attempts,j.lease_until
-        """, kind=job_type, duration=lease_seconds).mappings().first()
+        """, kind=job_type, evaluator=EVALUATOR_VERSION, duration=lease_seconds).mappings().first()
         if row is None:
             return None
         if row["type"] == "evaluate":

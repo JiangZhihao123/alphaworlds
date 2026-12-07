@@ -345,6 +345,24 @@ def test_blind_cohort_seals_once_and_evolution_gets_disjoint_worlds(db, tmp_path
     expect("VALIDATION_ERROR", research.call_tool, other, "get_research_history", {"cursor": hist["next_cursor"]})
 
 
+def test_worker_claims_only_its_installed_evaluator(db, monkeypatch):
+    agent, _, _ = make_agent(db)
+    publish(db, "training")
+    item = world(agent)
+    submission = submit(agent, item)
+    with monkeypatch.context() as other_release:
+        other_release.setattr(queue, "EVALUATOR_VERSION", "other-installed-evaluator")
+        assert queue.claim_job(job_type="evaluate") is None
+    with db.connect() as conn:
+        row = query(conn, "SELECT attempts,status FROM jobs WHERE target_id=:evaluation",
+                    evaluation=submission["evaluation_id"]).one()
+        assert tuple(row) == (0, "queued")
+    job = queue.claim_job(job_type="evaluate")
+    assert str(job["target_id"]) == submission["evaluation_id"]
+    finish(job)
+    assert research.call_tool(agent, "get_feedback", {"assignment_id": item["assignment_id"]})["mode"] == "training"
+
+
 def test_finite_infrastructure_retries_invalid_revision_and_admin_controls(db):
     agent, _, owner = make_agent(db)
     _, _, admin_id = make_agent(db)

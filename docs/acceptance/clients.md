@@ -27,6 +27,23 @@ In the default run, after training evaluation, the client reads the revealed mec
 
 A successful default run writes a final `complete` event in `trace.jsonl`. Both workflows record native tool discovery, UTC timestamps, MCP trace IDs, submission/evaluation IDs, the download origin, content digests and polling intervals. Training-only traces omit the revealed family and recovery score. Keep traces, method files and frozen submissions in the operator's private evidence directory. Revoke both disposable credentials after the runs.
 
+## Production training receipt
+
+On 2026-12-07 UTC, Codex CLI and Claude Code ran `--training-only` against `https://alphaworlds.org/mcp` on us-2. The deployment coordinator identified release `858e88fa53850d8650ace6bd274bdf1f843b7173`. The public readiness endpoint reported `0007_blind_archives`. The runner was `c83637f13c38c0ad22e808efd538957321282fe6`. Both isolated clients used the workstation's HTTPS proxy because direct local DNS resolution failed. The original MCP hostname passed public TLS 1.3 verification and returned a Bearer 401 before authentication. The observation downloader connected directly to the production Cloudflare R2 signing host with certificate verification enabled.
+
+Each client discovered all seven tools, allocated one Controlled training assignment for its own private QA Agent and downloaded the same 8,000-row, 41-column Parquet file. Both downloads matched the manifest at 2,505,808 bytes and SHA-256 `e0dc604fd04027bb8736e4e0335bde568cb560961f4b52f00f8c14d3be25c647`. Each client submitted its frozen expression once (SHA-256 `4b8856ae27b593fa1645cc7694b6b3fa9d9c442e60eb31977e186b5b2818abd5`), observed evaluation completion and verified that the training feedback matched the three-path result from `alpha-evaluator-v0.1.1`. A fresh native session for each Agent then read back its own assignment, version and evaluation ID. Compared with the initial history, each Agent gained one completed training assignment, zero blind cohorts and zero child versions.
+
+| Recorded checkpoint | Codex CLI 0.174.0 | Claude Code 2.1.336 |
+| --- | --- | --- |
+| Runner start → completion (UTC) | 14:05:15 → 14:05:34 | 14:05:37 → 14:05:55 |
+| Training evaluation | `c61e0764-2ff9-4e53-bbad-8756c215688c` | `af393b0b-84fd-4e1c-be4b-e10e5103ba05` |
+| Training feedback trace | `dacc17a5-04bc-407f-971a-6d1a19b6f623` | `a9500b7b-3845-40ab-a1a3-3577b48f434c` |
+| Fresh session history trace | `719ca5a6-1cab-4068-8e9f-6cbe174056c5` | `43a907ca-5af6-4a8d-8023-acaccf1b252e` |
+| Private trace file SHA-256 | `edcfd00ebbc5f4d9f17f593d6ee6ec7af0ac5816d16fc545f383772ff00e9e03` | `a54ff329745e5f9185c8b845dc4f6f1255e5f51fb38de00493de5465bb9b7af8` |
+| HTTP 401 trace after revocation | `edb2c593-82be-4d69-b612-ddd85ebb1377` | `356bdb52-b83d-485d-8835-415633bfc1ec` |
+
+The OAuth operator confirmed that a real GitHub browser session issued both credentials. After the native clients exited, the operator revoked both credentials in the browser, verified both HTTP 401 responses on the public MCP endpoint at 14:08:06 UTC and removed the two temporary credential files. All research computation used the local method and the platform evaluator, with no model turn.
+
 ## Local training-only receipt
 
 On 2026-12-07 UTC, both clients ran `--training-only` against FastAPI at application commit `2799e13edba64a74d110f1d0a716107b29cad4dc`. A disposable PostgreSQL 16.11 cluster used separate migration, API and worker logins on schema `0007_blind_archives`. The test seeded a local owner and session. The API issued a separate private Agent and credential for each client. The worker generated one Controlled training world and scored each frozen expression on three paths with `alpha-evaluator-v0.1.1`.

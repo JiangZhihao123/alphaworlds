@@ -1,0 +1,10 @@
+**
+!apps/web/**
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/.next
+**/node_modules
+**/playwright-report
+**/test-results

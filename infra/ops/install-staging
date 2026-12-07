@@ -1,0 +1,104 @@
+#!/bin/bash
+# Run as root from a reviewed checkout/staging bundle, with an operator's PUBLIC key.
+set -euo pipefail
+umask 077
+[[ $EUID == 0 && $# == 1 && -s $1 ]] || { echo 'Usage (root): install-staging backup-public.gpg' >&2; exit 2; }
+here=$(cd -- "$(dirname -- "$0")" && pwd)
+base=/srv/alphaworlds-staging
+etc=/etc/alphaworlds-staging
+bin=/usr/local/libexec/alphaworlds-staging
+pgbin=/usr/lib/postgresql/17/bin
+[[ -x $pgbin/postgres ]]
+for name in awstagepg awstagefiles awstagegw; do
+    if ! getent passwd "$name" > /dev/null; then
+        useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin "$name"
+    fi
+done
+install -d -m 0711 "$base" "$etc"
+install -d -m 0755 "$bin"
+install -d -o awstagepg -g awstagepg -m 0700 "$base/pgdata"
+install -d -m 0700 "$base/backups" "$base/status" "$base/releases"
+install -d -o root -g awstagefiles -m 0755 "$base/runner"
+install -d -m 0711 "$base/objects"
+for kind in observations predictors private; do
+    install -d -o awstagefiles -g awstagefiles -m 0700 "$base/objects/$kind"
+done
+install -d -o root -g awstagefiles -m 0750 "$base/objects/market"
+install -d -m 0700 "$base/objects/recovery"
+if [[ ! -s $base/objects/recovery/marker ]]; then
+    cat /proc/sys/kernel/random/uuid > "$base/objects/recovery/marker"
+fi
+# Encryption-recipient changes require a separate reviewed key rotation.
+if [[ -e $etc/backup-recipient.gpg ]]; then
+    cmp -s "$1" "$etc/backup-recipient.gpg" || { echo 'Recovery recipient differs' >&2; exit 1; }
+else
+    install -m 0644 "$1" "$etc/backup-recipient.gpg"
+fi
+for name in backup monitor restore-drill apply-staging install-market; do install -m 0755 "$here/$name" "$bin/$name"; done
+install -m 0644 "$here/nginx.conf" "$etc/nginx.conf"
+install -m 0644 "$here/../compose/staging.yml" "$etc/compose.yml"
+for unit in "$here"/systemd/alphaworlds-staging-*; do
+    install -m 0644 "$unit" "/etc/systemd/system/$(basename "$unit")"
+done
+if [[ ! -e $base/pgdata/PG_VERSION ]]; then
+    runuser -u awstagepg -- "$pgbin/initdb" --auth-local=peer --auth-host=scram-sha-256 --encoding=UTF8 --locale=C.UTF-8 --data-checksums -D "$base/pgdata" > /dev/null
+fi
+[[ $(cat "$base/pgdata/PG_VERSION") == 17 ]]
+install -m 0600 -o awstagepg -g awstagepg "$here/postgresql.conf" "$base/pgdata/postgresql.conf"
+install -m 0600 -o awstagepg -g awstagepg "$here/pg_hba.conf" "$base/pgdata/pg_hba.conf"
+systemctl daemon-reload
+systemctl enable --now alphaworlds-staging-pg.service
+pg=(runuser -u awstagepg -- "$pgbin/psql" -Xq -v ON_ERROR_STOP=1 -h /run/alphaworlds-staging-pg -p 18443)
+"${pg[@]}" -d postgres <<'SQL'
+SELECT format('CREATE ROLE %I LOGIN CONNECTION LIMIT %s', name, maxconn)
+FROM (VALUES ('aw_app', 8), ('aw_worker', 4), ('aw_migrate', 1)) r(name,maxconn)
+WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = name) \gexec
+SELECT 'CREATE DATABASE alphaworlds OWNER aw_migrate' WHERE NOT EXISTS
+  (SELECT FROM pg_database WHERE datname = 'alphaworlds') \gexec
+REVOKE ALL ON DATABASE alphaworlds FROM PUBLIC;
+GRANT CONNECT ON DATABASE alphaworlds TO aw_app, aw_worker;
+SQL
+# The migration supplies explicit application and worker table grants. This marker
+# is owned by the cluster operator, separate from migrations and application data.
+"${pg[@]}" -d alphaworlds <<'SQL'
+CREATE SCHEMA IF NOT EXISTS aw_ops AUTHORIZATION awstagepg;
+REVOKE ALL ON SCHEMA aw_ops FROM PUBLIC;
+CREATE TABLE IF NOT EXISTS aw_ops.recovery_marker (singleton boolean PRIMARY KEY CHECK(singleton), marker uuid NOT NULL);
+INSERT INTO aw_ops.recovery_marker VALUES (true, gen_random_uuid()) ON CONFLICT DO NOTHING;
+SQL
+for role in app worker migrate; do
+    dest="$etc/$role.env"
+    if [[ ! -f $dest ]]; then
+        tmp=$(mktemp "$etc/.role.XXXXXXXX")
+        pass=$(openssl rand -hex 32)
+        {
+            printf 'DATABASE_URL=postgresql+psycopg://aw_%s:%s@/alphaworlds?host=/run/aw-pg&port=18443\n' "$role" "$pass"
+            echo 'AW_ENV=staging'
+            if [[ $role != migrate ]]; then
+                echo 'AW_STORAGE=filesystem'
+                echo 'AW_OBSERVATION_DIR=/var/lib/alphaworlds/observations'
+                echo 'AW_PREDICTOR_DIR=/var/lib/alphaworlds/predictors'
+                echo 'PUBLIC_BASE_URL=http://127.0.0.1:18440'
+            fi
+            if [[ $role == app ]]; then
+                printf 'AW_DOWNLOAD_SECRET=%s\nCOOKIE_SECRET=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 32)"
+            elif [[ $role == worker ]]; then
+                echo 'AW_PRIVATE_DIR=/var/lib/alphaworlds/private'
+            fi
+        } > "$tmp"
+        # psql's \password hashes client-side. No password in argv, SQL text or logs.
+        printf '%s\n%s\n' "$pass" "$pass" | setsid --wait "${pg[@]}" -d postgres -c "\\password aw_$role" >/dev/null
+        mv "$tmp" "$dest"
+        unset pass
+    fi
+done
+if ! grep -q '^AW_MARKET_SOURCE=' "$etc/worker.env"; then
+    echo 'AW_MARKET_SOURCE=/var/lib/alphaworlds/market/pool_hourly_data.parquet' >> "$etc/worker.env"
+fi
+printf 'AW_FILES_UID=%s\nAW_FILES_GID=%s\n' "$(id -u awstagefiles)" "$(id -g awstagefiles)" > "$etc/ids.env"
+# OpenSSH resolves its caller with getpwuid(). Container UID follows this host's
+# project account so its 0400 broker key and scientific files have the same owner.
+getent passwd root nobody awstagefiles > "$etc/worker.passwd"
+chmod 0644 "$etc/worker.passwd"
+systemctl enable --now alphaworlds-staging-backup.timer alphaworlds-staging-monitor.timer
+echo 'Project PG, timers and role configuration installed'

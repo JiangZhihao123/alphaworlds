@@ -1,0 +1,15 @@
+#!/bin/bash
+# Remote, root; reads a pg_dump custom archive on stdin. HBA denies app roles
+# access to this random drill database. Never connects to other clusters.
+set -euo pipefail
+pg=(runuser -u awstagepg -- /usr/lib/postgresql/17/bin/psql -XAtq -v ON_ERROR_STOP=1 -h /run/alphaworlds-staging-pg -p 18443)
+name="aw_drill_$(tr -d '-' </proc/sys/kernel/random/uuid)"
+"${pg[@]}" -d postgres -c "CREATE DATABASE \"$name\" TEMPLATE template0 OWNER aw_migrate"
+trap '"${pg[@]}" -d postgres -c "DROP DATABASE \"$name\""' EXIT
+runuser -u awstagepg -- /usr/lib/postgresql/17/bin/pg_restore -h /run/alphaworlds-staging-pg -p 18443 --single-transaction --exit-on-error -d "$name"
+check='SELECT marker FROM aw_ops.recovery_marker WHERE singleton'
+actual=$("${pg[@]}" -d "$name" -c "$check")
+expected=$("${pg[@]}" -d alphaworlds -c "$check")
+[[ -n $expected && $actual == "$expected" ]]
+tables=$("${pg[@]}" -d "$name" -c "SELECT count(*) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog','information_schema')")
+echo "Restore committed in isolated database; marker matched; restored user tables=$tables"

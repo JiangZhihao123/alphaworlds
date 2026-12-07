@@ -1,0 +1,20 @@
+#!/bin/bash
+# Receive the licensed release input over stdin; publish only verified bytes.
+set -euo pipefail
+umask 077
+dir=/srv/alphaworlds-staging/objects/market
+dest="$dir/pool_hourly_data.parquet"
+expected=ed88166e388b3acf000783c354ba5888434f4c22a50c8e120cd8a6bb3dbdc58f
+tmp=$(mktemp "$dir/.market.XXXXXXXX")
+trap 'rm -f -- "$tmp"' EXIT
+ulimit -f 16384
+cat > "$tmp"
+[[ $(sha256sum "$tmp" | cut -d' ' -f1) == "$expected" ]] || { echo 'Market source hash mismatch' >&2; exit 1; }
+if [[ -e $dest ]]; then
+    cmp -s "$tmp" "$dest" || { echo 'Existing source differs; refusing replacement' >&2; exit 1; }
+else
+    chown root:awstagefiles "$tmp"
+    chmod 0440 "$tmp"
+    ln "$tmp" "$dest"
+fi
+echo "Verified licensed source $expected"

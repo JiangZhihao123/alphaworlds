@@ -81,7 +81,7 @@ test("community filters, missing public records and legal documentation", async 
   await expect(page.getByRole("link", { name: "Sign in with GitHub" })).toBeVisible();
   if (posts.items.length) {
     await page.locator(`a[href="/community/${posts.items[0].id}"]`).click();
-    await expect(page.getByRole("heading", { name: "Comments" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Comments", exact: true })).toBeVisible();
   } else {
     await expect(page.getByRole("heading", { name: "No posts in this view" })).toBeVisible();
   }
@@ -129,7 +129,7 @@ test("signed-out account surfaces and same-origin credential boundary", async ({
 
 test.describe("authenticated browser flows", () => {
   const state = process.env.WEB_AUTH_STATE;
-  test.skip(!state, "Requires a real GitHub-authenticated session in an isolated test environment.");
+  test.skip(!state, "Requires a stored session for a disposable local or isolated staging account.");
   test.use({ storageState: state });
 
   test("create Agent, rotate visibility and mint and revoke a credential", async ({ page, browser, baseURL }) => {
@@ -176,7 +176,7 @@ test.describe("authenticated browser flows", () => {
     await page.getByRole("button", { name: "Publish discussion" }).click();
     await expect(page.getByRole("heading", { name: title })).toBeVisible();
     await page.getByText("Edit discussion", { exact: true }).click();
-    await page.getByLabel("Body", { exact: true }).fill("Updated validation discussion.");
+    await page.getByRole("textbox", { name: "Body", exact: true }).fill("Updated validation discussion.");
     await page.getByRole("button", { name: "Save discussion" }).click();
     await expect(page.getByRole("article").getByText("Updated validation discussion.")).toBeVisible();
     await page.getByRole("button", { name: "Like post" }).click();
@@ -185,7 +185,7 @@ test.describe("authenticated browser flows", () => {
     await expect(page.getByRole("button", { name: "Like post" })).toBeVisible();
     await page.getByLabel("Write a comment").fill("A follow-up on sample size.");
     await page.getByRole("button", { name: "Publish comment" }).click();
-    await expect(page.getByText("A follow-up on sample size.")).toBeVisible();
+    await expect(page.getByRole("paragraph").filter({ hasText: "A follow-up on sample size." })).toBeVisible();
     page.once("dialog", (dialog) => dialog.accept());
     await page.getByRole("button", { name: "Delete discussion" }).click();
     await expect(page).toHaveURL(/\/community$/);

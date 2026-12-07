@@ -10,7 +10,7 @@ import polars as pl
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy.exc import ProgrammingError
+from sqlalchemy.exc import DBAPIError, ProgrammingError
 
 from alphaworlds_core.baselines import fit_feature_baseline
 from alphaworlds_core.realistic import generate_realistic
@@ -82,6 +82,8 @@ def test_private_snapshot_replay_and_independent_positive(rules_db, evidence_fil
     assert report["calibration_status"] == "calibrated" and report["confirmed_discovery"] is True
     assert report["metrics"]["return_ic"]["value"] > options["calibration"].return_cutoff
     assert report["metrics"]["recovery_pearson"]["value"] > options["calibration"].recovery_cutoff
+    with pytest.raises(DBAPIError, match="Cannot discard an immutable empirical pool binding"):
+        command.downgrade(Config(str(ROOT / "alembic.ini")), "0004_execution")
     monkeypatch.delenv("AW_CONTROLLED_REFERENCE_FILE")
     weaker = controlled(world_id=uuid4(), target_ic=.03)
     weaker.provenance["scoring_rule"] = freeze_rule(weaker)
@@ -111,6 +113,11 @@ def test_reject_unregistered_inputs_before_pool_binding(rules_db, evidence_file,
     monkeypatch.setenv("AW_CONTROLLED_REFERENCE_FILE", str(src))
     evidence = json.loads(evidence_file.read_bytes())
     audited = next(iter(evidence["audit_null"]))
+    canonical = storage.json_bytes(evidence)
+    unique_key = f'"{audited}":'.encode()
+    src.write_bytes(canonical.replace(unique_key, unique_key + b'0,' + unique_key))
+    with pytest.raises(ScoringDataError, match="Duplicate"):
+        freeze_rule(bundle)
     for changes in (
         {"audit_null": evidence["audit_null"] | {str(uuid4()): evidence["audit_null"][audited]}},
         {"audit_null": dict.fromkeys(evidence["audit_null"], 1.0)},

@@ -5,9 +5,8 @@ from __future__ import annotations
 import argparse
 import json
 import logging
-import os
-import re
 import signal
+import time
 from contextlib import contextmanager
 from threading import Event, Thread
 
@@ -20,9 +19,9 @@ from alphaworlds_core.worlds import WorldRejected
 from sqlalchemy.exc import SQLAlchemyError
 
 from . import research_queue as queue
-from . import storage
+from . import scientific_rule, storage
 from .generate import build_world
-from .sandbox import SandboxError, run_python
+from .sandbox import MAX_WALL_SECONDS, SandboxBusy, SandboxError, configured_runtime, run_python
 
 
 log = logging.getLogger("alphaworlds.worker")
@@ -61,6 +60,7 @@ def _evaluate(job: dict, item: dict, lost: Event) -> bool:
     if item["evaluator_version"] != EVALUATOR_VERSION:
         raise RuntimeError("Frozen evaluator version is unavailable on this worker")
     world = storage.read_world(item["world_id"], item["bundle_ref"])
+    rule_options = scientific_rule.score_options(item["world_id"], world.provenance, world.truth)
     checksum = item["predictor_hash"]
     scale, scores = None, None
     runtime = "no-predictor/1"
@@ -68,11 +68,11 @@ def _evaluate(job: dict, item: dict, lost: Event) -> bool:
     if checksum:
         predictor = storage.load_predictor(checksum)
         if predictor["kind"] == "python":
+            runtime = configured_runtime()
+            deadline = time.monotonic() + MAX_WALL_SECONDS
+
             def predict(frame):
-                return run_python(predictor["source"], storage.predictor_inputs(frame))
-            runtime = os.getenv("AW_SANDBOX_RUNTIME")
-            if not re.fullmatch(r"sha256:[0-9a-f]{64}", runtime or ""):
-                raise RuntimeError("The frozen Python runtime is unavailable")
+                return run_python(predictor["source"], storage.predictor_inputs(frame), deadline=deadline)
         elif predictor["kind"] == "expression":
             def predict(frame):
                 return predict_expression(predictor["expression"], storage.predictor_inputs(frame))
@@ -94,7 +94,7 @@ def _evaluate(job: dict, item: dict, lost: Event) -> bool:
             scores.append(predict(path))
     result = score_submission(paths=world.paths, scores=scores, world_type=item["world_type"],
                               has_target=world.truth["has_signal"], decision=item["decision"],
-                              confidence_alpha=item["confidence_alpha"], training_scale=scale)
+                              confidence_alpha=item["confidence_alpha"], training_scale=scale, **rule_options)
     result["execution"] = {"predictor_sha256": checksum, "runtime": runtime,
                            "split_sha256": item["bundle_ref"], "scale_visible_bars": 256}
     feedback = None
@@ -121,6 +121,7 @@ def run_one(*, job_type: str | None = None) -> bool:
                 finished = _evaluate(job, item, lost)
             elif job["type"] == "generate":
                 bundle = build_world(item)
+                bundle.provenance["scoring_rule"] = scientific_rule.freeze_rule(bundle)
                 manifest, ref = storage.store_world(item["world_id"], bundle)
                 finished = not lost.is_set() and queue.finish_generation(
                     job["id"], token, family_code=bundle.truth["mechanism_id"],
@@ -130,12 +131,11 @@ def run_one(*, job_type: str | None = None) -> bool:
             else:
                 raise ValueError("Unknown job type")
             event("finished" if finished else "lease_lost", job)
+        except SandboxBusy:
+            event("runner_busy", job)
+            queue.defer_busy_runner(job["id"], token)
         except Exception as exc:
             if isinstance(exc, SandboxError):
-                if exc.code == "RUNNER_BUSY":
-                    event("runner_busy", job)
-                    queue.defer_busy_runner(job["id"], token)
-                    return True
                 code, retryable = exc.code, exc.retryable
             elif isinstance(exc, InvalidSubmission):
                 code, retryable = "INVALID_SUBMISSION", False

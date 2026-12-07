@@ -1,5 +1,5 @@
-import type { Cohort, EvaluationMetrics, Version } from "./types";
-import { shortId, worldTitle } from "./format";
+import type { Cohort, ComparisonPoint, EvaluationMetrics } from "./types";
+import { worldTitle } from "./format";
 
 const metricNames = {
   tpr: "Discovery rate",
@@ -58,29 +58,25 @@ export function cohortMetrics(cohort: Cohort) {
 
 export type Series = {
   title: string;
-  points: { version: string; value: number; worlds: number }[];
+  protocol: string;
+  evaluator: string;
+  points: { version: string; value: number; worlds: number; total: number }[];
 };
 
-export function versionSeries(cohorts: Cohort[], versions: Version[]): Series[] {
-  const versionDates = new Map(versions.map((version) => [version.id, version.created_at]));
-  const groups = new Map<string, (Series["points"][number] & { id: string; date: string; name: string })[]>();
-  for (const cohort of cohorts) {
-    const version = versionDates.get(cohort.agent_version_id);
-    if (!cohort.comparison_key || !version || cohort.status !== "completed") continue;
-    const key = cohort.world_type === "controlled" ? "recovery_pearson" : "injected_recovery_pearson";
-    const metric = cohortMetrics(cohort).find((entry) => entry.key === key);
-    if (!metric || metric.value === null || metric.worlds === null || metric.worlds <= 0) continue;
-    const group = JSON.stringify([cohort.world_type, cohort.evaluator_version, cohort.metrics?.calibration_version, cohort.comparison_key]);
-    const points = groups.get(group) ?? [];
-    points.push({
-      id: cohort.agent_version_id, date: version, version: shortId(cohort.agent_version_id),
-      value: metric.value, worlds: metric.worlds, name: `${worldTitle[cohort.world_type]} · ${metric.name}`,
-    });
-    groups.set(group, points);
+export function versionSeries(points: ComparisonPoint[]): Series[] {
+  const groups = new Map<string, Series>();
+  for (const point of points) {
+    const { value, n_worlds } = point.recovery;
+    if (!point.comparison_key || !point.calibration_version || value === null || n_worlds === null || n_worlds <= 0) continue;
+    const group = JSON.stringify([point.world_type, point.evaluator_version, point.calibration_version, point.comparison_key]);
+    const key = point.world_type === "controlled" ? "recovery_pearson" : "injected_recovery_pearson";
+    const series = groups.get(group) ?? {
+      title: `${worldTitle[point.world_type]} · ${metricNames[key]}`, protocol: point.comparison_key,
+      evaluator: point.evaluator_version, points: [],
+    };
+    series.points.push({ version: point.agent_version_id, value, worlds: n_worlds, total: point.target_count });
+    groups.set(group, series);
   }
-  return [...groups.values()].flatMap((points) => {
-    if (points.length < 2 || new Set(points.map((point) => point.id)).size !== points.length) return [];
-    const ordered = points.sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
-    return [{ title: ordered[0].name, points: ordered.map(({ version, value, worlds }) => ({ version, value, worlds })) }];
-  });
+  return [...groups.values()].filter(({ points }) =>
+    points.length >= 2 && new Set(points.map((point) => point.version)).size === points.length);
 }

@@ -39,7 +39,7 @@ def evidence_file(tmp_path_factory):
 @pytest.fixture
 def rules_db(db, monkeypatch):
     monkeypatch.delenv("AW_CONTROLLED_REFERENCE_FILE", raising=False)
-    command.upgrade(Config(str(ROOT / "alembic.ini")), "0005_scoring_rules")
+    command.upgrade(Config(str(ROOT / "alembic.ini")), "head")
     # The fixture's owner connection points only at a disposable test database.
     with db.begin() as conn:
         query(conn, "TRUNCATE private.scoring_rules")
@@ -216,3 +216,38 @@ def test_worker_mints_and_scores_one_empirical_mixed_cohort(rules_db, evidence_f
     assert all(r["metrics"]["return_ic"]["value"] is not None for r in results)
     with rules_db.connect() as conn:
         assert query(conn, "SELECT status FROM evaluation_batches").scalar_one() == "completed"
+
+
+def test_matched_stock_binds_actual_empirical_rule_across_concurrent_owners(rules_db, evidence_file, monkeypatch):
+    from aw_api.comparisons import prepare_draw
+    from aw_api.research import call_tool
+
+    agents = [make_agent(rules_db)[0] for _ in range(2)]
+    with rules_db.begin() as conn:
+        query(conn, "UPDATE research_controls SET cohort_size=20")
+    monkeypatch.setenv("AW_CONTROLLED_REFERENCE_FILE", str(evidence_file))
+    with db_role("aw_worker"):
+        for _ in agents:
+            prepare_draw("controlled")
+    monkeypatch.delenv("AW_CONTROLLED_REFERENCE_FILE")
+    with db_role("aw_app"), ThreadPoolExecutor(max_workers=2) as pool:
+        first = list(pool.map(lambda a: world(a, "blind"), agents))
+    with rules_db.connect() as conn:
+        members = [set(query(conn, "SELECT world_id FROM batch_members WHERE batch_id=:id",
+                             id=a["batch_id"]).scalars()) for a in first]
+        assert len(members[0]) == len(members[1]) == 20 and members[0].isdisjoint(members[1])
+    batches = []
+    for agent, start in zip(agents, first, strict=True):
+        for j in range(20):
+            with db_role("aw_app"):
+                assigned = start if j == 0 else world(agent, "blind")
+                submit(agent, assigned, decision="found", predictor={"kind": "expression", "expression": {
+                    "op": "feature", "name": "feature_00"}})
+            with db_role("aw_worker"):
+                assert worker.run_one(job_type="evaluate")
+        batches.append(call_tool(agent, "get_evaluation", {"batch_id": start["batch_id"]}))
+    assert batches[0]["comparison_key"] and batches[0]["comparison_key"] == batches[1]["comparison_key"]
+    for b in batches:
+        assert b["metrics"]["calibration_status"] == "calibrated"
+        assert b["metrics"]["calibration_version"].startswith("discovery-evidence-v1-")
+        assert b["metrics"]["by_world_type"]["controlled"]["metrics"]["recovery_pearson"]["n_worlds"] == 15

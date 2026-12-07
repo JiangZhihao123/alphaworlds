@@ -34,7 +34,7 @@ def _batches(conn, agent_id, batch_ids):
         return []
     rows = query(conn, """
         SELECT b.id AS batch_id,b.agent_version_id,b.world_type,b.evaluator_version,b.target_count,
-               b.status,b.metrics,b.created_at,b.completed_at,
+               b.status,b.metrics,b.created_at,b.completed_at,b.comparison_key,
                (SELECT count(*) FROM assignments a WHERE a.batch_id=b.id AND a.status='completed') AS completed_count
         FROM evaluation_batches b WHERE b.id=ANY(CAST(:ids AS uuid[])) AND b.agent_id=:agent
         ORDER BY b.created_at DESC,b.id DESC
@@ -45,7 +45,7 @@ def _batches(conn, agent_id, batch_ids):
         if item["metrics"] == {"unavailable_reason": "historical_disclosure_policy"}:
             item["metrics"] = None
             item["metrics_unavailable_reason"] = "historical_disclosure_policy"
-        item["comparison_key"] = None
+            item["comparison_key"] = None
         item["progress"] = row["completed_count"] / row["target_count"]
         if row["status"] == "open":
             item["retry_after_seconds"] = 10
@@ -58,6 +58,27 @@ def batch(conn, agent_id, batch_id):
     if not rows:
         raise not_found("Evaluation batch")
     return rows[0]
+
+
+def cohorts(conn, agent_id, version_id, cursor, limit):
+    filters, params = ["r.agent_id=:agent"], {"agent": agent_id}
+    if version_id is not None:
+        params["version"] = owned_version(conn, agent_id, version_id)
+        filters.append("r.agent_version_id=:version")
+    rows, more = page(conn, "evaluation_batches", filters, params, cursor=cursor, limit=limit, columns="r.id")
+    items = _batches(conn, agent_id, [r["id"] for r in rows])
+    # Curve points span every assignment and cohort page. Read only certified, already released cells.
+    points = [] if version_id is not None else query(conn, """
+        SELECT b.agent_version_id,b.world_type,b.evaluator_version,
+               b.comparison_key,b.metrics->>'calibration_version' AS calibration_version,b.target_count,
+               b.metrics->'by_world_type'->(b.world_type)->'metrics'->(
+                   CASE b.world_type WHEN 'controlled' THEN 'recovery_pearson' ELSE 'injected_recovery_pearson' END
+               ) AS recovery
+        FROM evaluation_batches b JOIN agent_versions v ON v.id=b.agent_version_id
+        WHERE b.agent_id=:agent AND b.release_certified AND b.status='completed' AND b.comparison_key IS NOT NULL
+        ORDER BY v.created_at,v.id
+    """, agent=agent_id).mappings().all()
+    return {"items": items, "next_cursor": rows[-1]["id"] if more else None, "points": [dict(p) for p in points]}
 
 
 def evaluation(conn, agent_id, evaluation_id):

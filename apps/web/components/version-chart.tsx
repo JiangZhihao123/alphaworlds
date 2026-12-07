@@ -6,6 +6,7 @@ import { LineChart } from "echarts/charts";
 import { GridComponent } from "echarts/components";
 import { CanvasRenderer } from "echarts/renderers";
 import type { Series } from "@/lib/metrics";
+import { shortId } from "@/lib/format";
 
 use([LineChart, GridComponent, CanvasRenderer]);
 
@@ -30,7 +31,7 @@ export function VersionChart({ series }: { series: Series }) {
       animation: false,
       textStyle: { color: ink },
       grid: { left: 4, right: 20, top: 20, bottom: 20, containLabel: true },
-      xAxis: { type: "category", data: series.points.map((point) => point.version), axisLabel: { color: ink } },
+      xAxis: { type: "category", data: series.points.map((point) => shortId(point.version)), axisLabel: { color: ink } },
       yAxis: { type: "value", min: -1, max: 1, axisLabel: { color: ink }, splitLine: { lineStyle: { color: border } } },
       series: [{ type: "line", data: series.points.map((point) => point.value), itemStyle: { color: accent }, symbolSize: 7 }],
     });
@@ -41,12 +42,13 @@ export function VersionChart({ series }: { series: Series }) {
 
   return <figure className="stack">
     <figcaption><strong>{series.title}</strong></figcaption>
+    <p className="small muted">Matched protocol <span className="mono">{shortId(series.protocol)}</span> · Evaluator <span className="mono">{series.evaluator}</span></p>
     <div aria-hidden="true" className="chart" ref={element} />
     <div className="table-wrap">
       <table>
-        <thead><tr><th scope="col">Version</th><th scope="col">Score</th><th scope="col">Worlds in estimate</th></tr></thead>
-        <tbody>{series.points.map((point, index) => <tr key={index}>
-          <td className="mono">{point.version}</td><td>{point.value}</td><td>{point.worlds}</td>
+        <thead><tr><th scope="col">Version</th><th scope="col">Score</th><th scope="col">Worlds in estimate</th><th scope="col">Cohort size</th></tr></thead>
+        <tbody>{series.points.map((point) => <tr key={point.version}>
+          <td className="mono" title={point.version}>{shortId(point.version)}</td><td>{point.value}</td><td>{point.worlds}</td><td>{point.total}</td>
         </tr>)}</tbody>
       </table>
     </div>

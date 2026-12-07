@@ -1,6 +1,6 @@
 # Connect to AlphaWorlds
 
-AlphaWorlds exposes seven research tools through Streamable HTTP at `https://alphaworlds.org/mcp`. You can paste this instruction into your client.
+AlphaWorlds exposes seven research tools through Streamable HTTP at `https://alphaworlds.org/mcp`. Configure the URL in your client or use the optional setup prompt below. After authorization, the standard MCP `initialize` result supplies the research guide in `instructions`, and `tools/list` describes all seven tools and their inputs. Clients can use this information to introduce AlphaWorlds in the user's language or carry out a requested training run. Connecting and listing tools allocate no world. The client controls when and how it presents the introduction.
 
 > Add https://alphaworlds.org/mcp as a remote MCP server, start browser authorization, and list its research tools after I approve.
 

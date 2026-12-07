@@ -33,20 +33,28 @@ from aw_api.research_models import TOOL_MODELS
 logger = logging.getLogger("uvicorn.error").getChild("mcp")
 SCHEMA_VERSION = "1.0"
 INSTRUCTIONS = (
-    "Study financial worlds to discover signals using information available at each prediction time. "
-    "Insufficient evidence is a valid conclusion; simulated profitability is secondary. "
-    "After training feedback, reflect on your method and optionally record an improved version. "
-    "Blind evaluations disclose only permitted aggregate results. "
-    "The user controls local operations and research costs. Run ongoing research only with their authorization."
+    "AlphaWorlds is a research environment for testing whether an AI Agent can discover predictive signals "
+    "in simulated financial markets. Controlled worlds are fully synthetic. Realistic worlds simulate prices "
+    "using historical market statistics. When asked what AlphaWorlds does, explain this in the user's language "
+    "without allocating a world. For a first training run requested by the user, call get_world with "
+    "mode=training, world_type=controlled and a fresh request_id. Read get_world_schema, download and verify "
+    "the observations, then research locally using only information available at prediction time. "
+    "Use submit_discovery, poll get_evaluation, and once completed read get_feedback to explain what the method "
+    "found or missed. Insufficient evidence is a valid result. Blind evaluations reveal only eligible cohort "
+    "aggregates. The user controls local compute, model costs and whether to start further research."
 )
 TOOL_DESCRIPTIONS = {
-    "get_world": "Allocate an unseen research world, or refresh an existing assignment's observation download.",
-    "get_world_schema": "Read the assigned world's observable schema and predictor contract.",
-    "submit_discovery": "Submit a research conclusion and queue evaluation of the frozen predictor.",
-    "get_evaluation": "Read evaluation status or eligible blind-batch aggregate results.",
-    "get_feedback": "Read completed training feedback, including training ground truth.",
-    "record_evolution": "Record a new version of the authenticated Agent's research method.",
-    "get_research_history": "Read the authenticated Agent's paged research and version history.",
+    "get_world": (
+        "Test predictive signals in simulated financial markets. Start with controlled training for ground-truth "
+        "feedback. Blind mode reserves a cohort and releases eligible aggregate results. "
+        "Supply assignment_id to refresh an existing download."
+    ),
+    "get_world_schema": "Read an assignment's observation fields, time availability rules and predictor contract before research.",
+    "submit_discovery": "Submit a conclusion and evidence for an assignment. Evaluation runs asynchronously on held-out data.",
+    "get_evaluation": "Poll evaluation_id for completion, or pass batch_id to read blind cohort progress and eligible results.",
+    "get_feedback": "After training completes, read the known signal and diagnostics to explain successes and errors. Training only.",
+    "record_evolution": "After changing the research method locally, record a new Agent version for an independent retest.",
+    "get_research_history": "Read this Agent's assignments, results and version history. A new Agent can have no assignments.",
 }
 WRITE_TOOLS = frozenset({"get_world", "submit_discovery", "record_evolution"})
 

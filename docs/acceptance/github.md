@@ -30,3 +30,11 @@ Five Playwright cases passed in 44.3 seconds against the deployed loopback gatew
 ## Related acceptance credentials
 
 Issued two separate replacement credentials on the same private internal Agents for staging acceptance. Both native clients completed their first-release runs. During the `0007_blind_archives` release, the sandbox worker and external black-box researcher received distinct retained credentials via permission-restricted local file paths. After both tasks confirmed that their writes had drained, both credentials were revoked through the staging browser. The gateway rejected both with HTTP `401`, traces `9b7385ee-800c-45eb-9821-2f7e77a655a7` and `fe606790-370d-4d90-9df3-4790c88388ec`. The fresh browser session was also signed out. The old cookie returned `401` for `/internal/agents`, trace `820ad102-e1d9-4184-b59b-99521788acd6`. The local retained credential files and scoped browser state were removed.
+
+## Production AC-01
+
+On 2026-12-07 (UTC), the GitHub settings page for the dedicated `AlphaWorlds Production` OAuth app showed homepage `https://alphaworlds.org` and exact redirect URI `https://alphaworlds.org/internal/auth/github/callback`. The staging registration was kept separate. [Production app settings](https://github.com/settings/applications/4091825)
+
+Public recursive DNS returned the approved production address. At that address, the canonical HTTPS readiness probe verified the certificate and hostname and returned HTTP `200`. The production OAuth start endpoint returned HTTP `503` before credentials were installed.
+
+GitHub required the owner to complete **Confirm access** before generating the client secret. Production credential installation, the live GitHub callback, production Agent credential tests, sign-out and the training-only native client handoff are pending that verification.

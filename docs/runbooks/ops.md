@@ -12,7 +12,7 @@
 | `/etc/alphaworlds-staging` | app.env、worker.env、migrate.env、ids.env 为 root 0600。另存 Compose、Nginx 配置与备份公钥 |
 | `/usr/local/libexec/alphaworlds-staging` | 上线、监控、加密备份及恢复演练脚本 |
 | `/run/alphaworlds-staging-pg` | socket 端口号 18443。容器中挂载到 /run/aw-pg |
-| 操作机 `~/.local/share/alphaworlds-staging/` | recovery-key/ 仅本机 0700，checkpoints/ 留存加密副本 |
+| 操作机 `~/.local/share/alphaworlds-staging/` | recovery-key/ 为原有本机 0700 密钥目录，vault-receipts/ 保存从 us-2 核实的清单摘要，checkpoints/ 为旧演练缓存 |
 
 ## 准备与配置
 
@@ -58,7 +58,7 @@ docker compose --env-file /etc/alphaworlds-staging/ids.env -f /etc/alphaworlds-s
 
 ## 备份、恢复与监控
 
-每日 03:15 UTC 后十分钟内及每次迁移前，项目 timer 对数据库做一致性 pg_dump，自科研对象目录归档已发布的不可变字节，分别流式加密，以快照目录原子发布并保留 14 天。临时文件不参与归档。[账户擦除](account-erasure.md)与备份共用 `backups/.lock`，覆盖数据库快照到对象归档的窗口。每个加密文件在共享机上的上限为 512 MiB，备份前检查估计体积并预留 2 GiB。任务失败时不发布新快照。市场归档和身份数据也在加密范围内。
+每日 03:15 UTC 后十分钟内及每次迁移前，项目 timer 对数据库做一致性 pg_dump，自科研对象目录归档已发布的不可变字节，分别流式加密，以快照目录原子发布。保留期从检查点 ID 的 UTC 时间起算 14 天，VPS 保留最近两个未过期完整检查点。临时文件不参与归档。[账户擦除](account-erasure.md)与备份共用 `backups/.lock`，覆盖数据库快照到对象归档的窗口。每个加密文件在共享机上的上限为 512 MiB，备份前检查估计体积并预留 2 GiB。任务失败时不发布新快照。市场归档和身份数据也在加密范围内。
 
 ```sh
 infra/ops/backup-drill                  # 生成新备份、取回加密副本并演练
@@ -68,7 +68,20 @@ ssh us-2 'sudo -n cat /srv/alphaworlds-staging/status/monitor'
 ssh us-2 'sudo -n journalctl -t alphaworlds-staging-monitor --since today -o cat'
 ```
 
-演练核对密文摘要，解密并验证 OpenPGP 完整性，在独立临时数据库事务恢复，校验操作标记与表数后只删除该临时库；文件恢复到本机 0700 临时目录，验证分区、标记和已封存的市场输入哈希，退出后清理明文。操作机保留加密副本。每日自动备份落在 us-2，本机副本随演练更新；宿主整盘丢失时，恢复点取决于最近的异机副本。24h RPO、4h RTO 是运营目标。本机丢失或原主机毁损的场景还需要独立保存的恢复密钥。
+演练核对密文摘要，解密并验证 OpenPGP 完整性，在独立临时数据库事务恢复，校验操作标记与表数后只删除该临时库；文件恢复到本机 0700 临时目录，验证分区、标记和已封存的市场输入哈希，退出后清理明文。宿主整盘丢失时，恢复点取决于外置盘上最近一次核验成功的检查点。24h RPO、4h RTO 是运营目标。原有 GPG 私钥仍在操作机受保护的目录中，密钥丢失会影响恢复。
+
+外置盘路径为 `/Volumes/Extreme SSD/AlphaWorlds-staging-checkpoints/<UTC_ID>/`。每个目录仅有 `database.dump.gpg`、`objects.tar.gpg` 和 `SHA256SUMS`。VPS 的目录为 root:root 0700。操作机外置 APFS 已禁用文件所有权，目录设置为 0700，数据保密依靠文件级 GPG 加密。密钥和解密后的恢复文件留在外置盘之外。
+
+在 VPS 安装本版本的 `infra/ops/backup` 和 `infra/ops/staging-vault.py` 到已有的项目 libexec 目录（root 所有，0755）。操作机首次登记时通过 `diskutil info '/Volumes/Extreme SSD'` 独立确认卷 UUID，再运行 `/usr/bin/python3 infra/ops/staging-vault.py install <已核对的卷UUID>`。该命令在操作机的项目目录安装脚本、固定 UUID，并注册 `~/Library/LaunchAgents/org.alphaworlds.staging-vault.plist`。登录时及每小时通过已有的 SSH 主机密钥验证连接 us-2。查看调度状态和上次成功时间：
+
+```sh
+launchctl print "gui/$(id -u)/org.alphaworlds.staging-vault"
+tail -20 ~/.local/share/alphaworlds-staging/vault.log
+```
+
+每次先复核外置盘身份和既有收据。新检查点通过 SSH（或已有且与服务器清单一致的演练缓存）传入临时目录，两份密文分别核验 SHA-256 并用原密钥解密到空设备。落盘后再原子发布并保存清单摘要。回收每个未过期 VPS 副本时，VPS 在 `backups/.lock` 下重验最新两份完整检查点和待删 ID 的全部文件；操作机在同一锁窗口再次从指定实盘读取该 ID 的两个密文及清单，精确匹配后才确认删除。磁盘缺失、摘要变化或连接中断时，未经确认的服务器副本留存。VPS 每次备份前执行到期清除，即使备份空间校验随后失败也能处理已到期数据。操作机每次运行处理外置盘和本机旧演练缓存的到期数据。到期允许删除最后一份副本。
+
+Mac 须登录并能访问指定实盘，SSH 路径及其本地代理须可用。Mac 或盘离线时异机恢复点会变旧，VPS 超过两份的未到期副本会累积；空间不足时新的备份会因 2 GiB 预留校验失败。重新挂载并联网后可用 `launchctl kickstart "gui/$(id -u)/org.alphaworlds.staging-vault"` 补跑，核对上次退出状态及回收数量。离线介质上的到期密文须在恢复访问后清除；确认各处都已到期再清理相关擦除日志。若收据与实盘不符，保全仍可读副本并核对原始 SHA256SUMS，恢复缺失或受损的准确字节后再重跑。恢复特定历史点可直接运行 `infra/ops/backup-drill <UTC_ID>`；更换故障 VPS 的离线恢复可用 `staging-vault.py locate <已登记的卷UUID> <UTC_ID>` 核验并定位目录。
 
 现场恢复先冻结项目写入，保留故障现场。在干净的隔离实例重建三个角色及环境，使用选定快照恢复应用库、实例权限、同一快照的对象文件和所有权。切换前取得最新的独立擦除日志，按[账户擦除的恢复步骤](account-erasure.md#restoring-a-checkpoint)重放删除记录。核对 Alembic 版本、附件 SHA、授权范围、训练/盲测隔离及健康检查后再切换。跨主机恢复须使用安全渠道重配 OAuth、执行节点等第三方凭据。不要覆盖唯一仍可读的源库。
 

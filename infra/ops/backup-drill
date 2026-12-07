@@ -16,7 +16,13 @@ install -d -m 0700 "$vault/checkpoints"
 tmp=$(mktemp -d "$vault/.drill.XXXXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT
 store="$vault/checkpoints/$stamp"
-if [[ ! -d $store ]]; then
+if [[ -f $vault/vault-volume-uuid ]]; then
+    uuid=$(cat "$vault/vault-volume-uuid")
+    if [[ ! -f $vault/vault-receipts/$stamp ]]; then
+        /usr/bin/python3 "$vault/staging-vault.py" copy "$uuid"
+    fi
+    store=$(/usr/bin/python3 "$vault/staging-vault.py" locate "$uuid" "$stamp")
+elif [[ ! -d $store ]]; then
     "${server[@]}" "sudo -n tar -C /srv/alphaworlds-staging/backups -cf - '$stamp'" | tar -C "$tmp" -xf -
     (cd "$tmp/$stamp" && shasum -a 256 -c SHA256SUMS)
     mv "$tmp/$stamp" "$store"
@@ -67,5 +73,5 @@ if source.exists():
     print("Licensed market-source SHA-256 verified")
 print(f"Restored {len(list(out.iterdir()))} partitions with {files} regular files; object marker matched")
 PY
-find "$vault/checkpoints" -mindepth 1 -maxdepth 1 -type d -name '20??????T??????Z' -mmin +20160 -exec rm -rf -- {} +
+[[ -f $vault/vault-volume-uuid ]] || find "$vault/checkpoints" -mindepth 1 -maxdepth 1 -type d -name '20??????T??????Z' -mmin +20160 -exec rm -rf -- {} +
 echo "Verified $stamp; encrypted workstation checkpoint retained"

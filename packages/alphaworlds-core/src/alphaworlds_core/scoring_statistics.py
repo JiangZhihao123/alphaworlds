@@ -11,6 +11,22 @@ from .scoring_contracts import ScoringDataError, finite_number
 CALIBRATION_VERSION = "discovery-evidence-v1-uncalibrated"
 BOOTSTRAP_DRAWS = 999
 BOOTSTRAP_SEED = 92051
+MIN_INTERVAL_UNITS = 30
+_CORRELATIONS = {
+    "recovery_pearson",
+    "recovery_spearman",
+    "return_ic",
+    "oracle_return_ic",
+    "momentum_return_ic",
+    "momentum_recovery_pearson",
+    "paired_background_ic",
+}
+_BOUNDS = {
+    **dict.fromkeys(_CORRELATIONS, (-1.0, 1.0)),
+    "paired_ic_difference": (-2.0, 2.0),
+    "brier_score": (0.0, 1.0),
+    "max_drawdown": (0.0, 1.0),
+}
 
 
 def metric(value: float | None = None, reason: str | None = None) -> dict:
@@ -55,8 +71,8 @@ def amplitude_rmse(x: np.ndarray, y: np.ndarray) -> dict:
     return metric(rms) if math.isfinite(rms) else metric(reason="metric_out_of_range")
 
 
-def macro(values: list[dict], *, unit: str, require_complete: bool) -> dict:
-    """Equal-unit macro mean and percentile bootstrap over entire units."""
+def macro(values: list[dict], *, unit: str, require_complete: bool, metric_name: str = "") -> dict:
+    """Whole-unit mean, bounded confidence interval and descriptive resampling range."""
     valid = np.array(sorted(item["value"] for item in values if item["value"] is not None))
     result = {
         **metric(),
@@ -64,6 +80,7 @@ def macro(values: list[dict], *, unit: str, require_complete: bool) -> dict:
         f"n_valid_{unit}": len(valid),
         "ci95": None,
         "ci_reason": None,
+        "bootstrap_percentiles": None,
     }
     if not len(valid) or (require_complete and len(valid) != len(values)):
         reasons = {item["reason"] for item in values if item["value"] is None}
@@ -76,8 +93,14 @@ def macro(values: list[dict], *, unit: str, require_complete: bool) -> dict:
     scale = float(np.max(np.abs(valid))) or 1.0
     normalized = valid / scale
     result["value"] = float(np.mean(normalized) * scale)
-    if len(valid) < 3:
-        result["ci_reason"] = "fewer_than_three_independent_units"
+    if len(valid) < MIN_INTERVAL_UNITS:
+        result["ci_reason"] = "fewer_than_30_independent_units"
+    elif metric_name in _BOUNDS:
+        low, high = _BOUNDS[metric_name]
+        half_width = (high - low) * math.sqrt(math.log(40.0) / (2 * len(valid)))
+        result["ci95"] = [max(low, result["value"] - half_width), min(high, result["value"] + half_width)]
+    elif valid[0] == valid[-1]:
+        result["ci_reason"] = "no_observed_between_unit_variation"
     else:
         rng = np.random.default_rng(BOOTSTRAP_SEED)
         # Bounded temporary memory for larger frozen cohorts.
@@ -85,7 +108,8 @@ def macro(values: list[dict], *, unit: str, require_complete: bool) -> dict:
         for start in range(0, BOOTSTRAP_DRAWS, 32):
             chunk = means[start : start + 32]
             chunk[:] = rng.choice(normalized, (len(chunk), len(valid))).mean(axis=1)
-        result["ci95"] = (np.quantile(means, [0.025, 0.975]) * scale).tolist()
+        result["bootstrap_percentiles"] = (np.quantile(means, [0.025, 0.975]) * scale).tolist()
+        result["ci_reason"] = "population_bounds_unavailable"
     return result
 
 

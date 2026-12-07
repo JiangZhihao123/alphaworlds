@@ -3,29 +3,52 @@
 import argparse
 import ipaddress
 import os
-from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+from collections import Counter
+from pathlib import Path
 
 
 def run(*args):
-    result = subprocess.run(args, capture_output=True, text=True)
+    result = subprocess.run(args, capture_output=True, text=True, check=False)
     if result.returncode:
         sys.exit(f"{args[0]} failed (exit {result.returncode}). Check locally before continuing.")
-    return result.stdout
+    return result
 
 
 def dns(name, kind):
-    answer = run("dig", "+time=3", "+tries=1", "+noall", "+comments", "+answer", name, kind)
+    answer = run("dig", "+time=3", "+tries=1", "+noall", "+comments", "+answer", name, kind).stdout
     if "status: NOERROR," not in answer:
         sys.exit(f"DNS {kind} lookup for {name} failed.")
     rows = [line.split(None, 4) for line in answer.splitlines() if line and not line.startswith(";")]
     if any(len(row) != 5 or row[0].lower() != name + "." or row[3] != kind for row in rows):
         sys.exit(f"Expected direct {kind} records for {name}.")
     return {row[4].strip('"') for row in rows}
+
+
+def can_claim(token, host):
+    token = token.lower().strip("\"'").rstrip(".")
+    suffix = token.removeprefix("*").lstrip(".")
+    return (token == host or token.startswith(("~", "$"))
+            or token.startswith(("*.", ".")) and (host == suffix or host.endswith("." + suffix))
+            or token.endswith(".*") and host.startswith(token[:-1]))
+
+
+def duplicate_warnings(stderr, host):
+    counts = Counter()
+    for line in stderr.splitlines():
+        diagnostic = re.search(r"\[(warn|error|crit|alert|emerg)\]\s*(?:\d+#\d+:\s+)?(.*)$", line)
+        if diagnostic is None:
+            continue
+        severity, message = diagnostic.groups()
+        duplicate = re.fullmatch(r'conflicting server name "([^"]+)" on [^,\s]+, ignored', message)
+        if severity != "warn" or not duplicate or can_claim(duplicate[1], host):
+            sys.exit("Nginx reported a diagnostic that requires operator review.")
+        counts[message] += 1
+    return counts
 
 
 def preflight(host, proof, addresses):
@@ -42,22 +65,19 @@ def preflight(host, proof, addresses):
     name = "alphaworlds-production.conf"
     if not enabled.is_dir() or os.path.lexists(enabled / name):
         sys.exit("Expected a fresh project vhost in the existing sites-enabled layout.")
-    existing = run("nginx", "-T")
+    baseline = run("nginx", "-T")
+    warnings = duplicate_warnings(baseline.stderr, host)
     # Refuse wildcard or regex claims that need owner review. Treat dynamic names
     # conservatively. Inspect in memory; nginx -T may include other projects' settings.
-    existing = re.sub(r"^\s*#.*$|(?<=\s)#.*$", "", existing, flags=re.M)
-    for names in re.findall(r"(?:^|[;{}])\s*server_name\s+([^;]+);", existing, re.M):
-        for token in names.lower().split():
-            token = token.strip("\"'").rstrip(".")
-            suffix = token.removeprefix("*").lstrip(".")
-            if (token == host or token.startswith(("~", "$"))
-                    or token.startswith(("*.", ".")) and (host == suffix or host.endswith("." + suffix))
-                    or token.endswith(".*") and host.startswith(token[:-1])):
+    existing = re.sub(r"^\s*#.*$|(?<=\s)#.*$", "", baseline.stdout, flags=re.MULTILINE)
+    for names in re.findall(r"(?:^|[;{}])\s*server_name\s+([^;]+);", existing, re.MULTILINE):
+        for token in names.split():
+            if can_claim(token, host):
                 sys.exit("An existing Nginx server name could claim this origin. Resolve ownership first.")
     cert = Path("/etc/letsencrypt/live") / host / "fullchain.pem"
     run("openssl", "x509", "-in", str(cert), "-noout", "-checkend", "0")
     # openssl x509 -checkhost may exit zero even on a mismatch.
-    if "does match certificate" not in run("openssl", "x509", "-in", str(cert), "-noout", "-checkhost", host):
+    if "does match certificate" not in run("openssl", "x509", "-in", str(cert), "-noout", "-checkhost", host).stdout:
         sys.exit("The existing TLS certificate does not match the hostname.")
     candidate = Path(__file__).with_name("vhost.conf.in").read_text().replace("@HOST@", host)
     with tempfile.TemporaryDirectory(prefix="aw-vhost-") as temp:
@@ -66,13 +86,13 @@ def preflight(host, proof, addresses):
         (shadow / name).write_text(candidate)
         # Bind only in this child mount namespace. Existing relative site symlinks
         # resolve at their original paths. No shared config file or service is changed.
-        result = subprocess.run([
+        result = run(
             "unshare", "--mount", "--propagation", "private", "--", "sh", "-ec",
             'mount --bind "$1" /etc/nginx/sites-enabled; exec nginx -T', "check-origin", str(shadow)
-        ], capture_output=True, text=True)
-        if (result.returncode or "[warn]" in result.stderr or
+        )
+        if (duplicate_warnings(result.stderr, host) != warnings or
                 f"# configuration file {enabled / name}:" not in result.stdout):
-            sys.exit("Candidate failed the full Nginx config test, raised a warning, or was not included.")
+            sys.exit("Candidate changed the existing Nginx warnings or the project vhost was not included.")
     sys.stdout.write(candidate)
 
 

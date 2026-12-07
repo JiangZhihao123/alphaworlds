@@ -124,3 +124,47 @@ def predict(h):
     return h.tail(1).select("row_id", pl.lit(float(h.height)).alias("score"))
 """
     assert run_python(source, frame)["score"].to_list() == list(range(1, 41))
+
+
+def test_shared_wall_budget_across_two_actual_paths():
+    import time
+
+    deadline = time.monotonic() + 4.5
+    quick = 'import polars as pl\ndef predict(h): return h.select("row_id", pl.lit(1.).alias("score"))'
+    assert run_python(quick, observations((1,)), deadline=deadline).rows() == [("a", 1.0)]
+    with pytest.raises(SandboxError) as exc:
+        run_python("import time\ndef predict(h): time.sleep(12)", observations((1,)), deadline=deadline)
+    assert exc.value.code == "RESOURCE_LIMIT"
+    assert time.monotonic() - deadline < 1
+
+
+def test_competing_normal_job_reports_busy_then_recovers(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from aw_api import sandbox
+
+    started = Event()
+    parse_scores = sandbox._scores
+    def first_receipt(message, ids):
+        accepted = parse_scores(message, ids)
+        started.set()
+        return accepted
+    monkeypatch.setattr(sandbox, "_scores", first_receipt)
+    begin = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    frame = pl.DataFrame({"row_id": [str(i) for i in range(33)], "asset_id": ["x"] * 33,
+                         "timestamp": [begin + timedelta(hours=i) for i in range(33)]})
+    source = """
+import time, polars as pl
+def predict(h):
+    if h.height == 33:
+        time.sleep(2)
+    return h.tail(1).select("row_id", pl.lit(1.).alias("score"))
+"""
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        first_job = pool.submit(run_python, source, frame)
+        assert started.wait(8)
+        with pytest.raises(sandbox.SandboxBusy) as busy:
+            run_python(source, observations((1,)))
+        assert busy.value.code == "RUNNER_BUSY" and busy.value.retryable
+        assert first_job.result().height == 33
+    assert run_python(source, observations((1,))).height == 1

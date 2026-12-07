@@ -6,6 +6,7 @@ from uuid import UUID
 from alphaworlds_core.scoring_contracts import EVALUATOR_VERSION
 from sqlalchemy import Connection
 
+from . import storage
 from .db import get_engine
 from .errors import ServiceError
 from .identity import emit_activity
@@ -251,7 +252,7 @@ def _seal_batch(conn, batch_id, agent):
 
 
 def finish_evaluation(job_id: UUID, lease_token: UUID, *, private_result: dict,
-                      training_feedback: dict | None, report_ref: str | None = None) -> bool:
+                      training_feedback: dict | None, store_report: bool = False) -> bool:
     with get_engine().begin() as conn:
         job = _leased(conn, job_id, lease_token, "evaluate")
         if job is None:
@@ -260,10 +261,13 @@ def finish_evaluation(job_id: UUID, lease_token: UUID, *, private_result: dict,
             SELECT e.assignment_id,e.evaluator_version,a.agent_id,a.mode,a.world_type,a.batch_id,
                    s.decision,s.confidence_alpha,s.predictor_hash,rt.runtime,t.bundle_ref
             FROM evaluations e JOIN assignments a ON a.id=e.assignment_id JOIN submissions s ON s.id=e.submission_id
+            JOIN agents g ON g.id=a.agent_id JOIN users u ON u.id=g.owner_id
             LEFT JOIN private.evaluation_runtime rt ON rt.evaluation_id=e.id
             JOIN private.world_truths t ON t.world_id=a.world_id
-            WHERE e.id=:target
-        """, target=job["target_id"]).mappings().one()
+            WHERE e.id=:target AND u.status='active'
+        """, target=job["target_id"]).mappings().one_or_none()
+        if row is None:
+            return False
         if any(private_result[k] != row[k] for k in ("world_type","evaluator_version","decision","confidence_alpha")):
             raise ValueError("The worker result does not match the frozen submission.")
         if (training_feedback is not None) != (row["mode"] == "training"):
@@ -274,6 +278,8 @@ def finish_evaluation(job_id: UUID, lease_token: UUID, *, private_result: dict,
                 or execution.get("predictor_sha256") != row["predictor_hash"]
                 or execution.get("split_sha256") != row["bundle_ref"]):
             raise ValueError("Evaluation execution does not match the frozen runtime, predictor or split.")
+        # Erasure acquires the same job lock before clearing the evaluation's object prefix.
+        report_ref = storage.store_report(job["target_id"], private_result) if store_report else None
         query(conn, """
             INSERT INTO private.evaluation_results(evaluation_id,result,report_ref) VALUES (:target,:result,:ref)
         """, target=job["target_id"], result=jsonb(private_result), ref=report_ref)

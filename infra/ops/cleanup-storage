@@ -1,0 +1,33 @@
+#!/bin/bash
+# Run a single GC slice with the maintenance role and the active deployment image.
+set -euo pipefail
+environment=${1:?expected staging or production}
+shift
+[[ $environment == staging || $environment == production ]] || exit 2
+base=/srv/alphaworlds-$environment
+etc=/etc/alphaworlds-$environment
+[[ -f $base/backups/.lock && -d $base/cleanup ]]
+gc=(python -m aw_api.cleanup_artifacts --state-dir /var/lib/alphaworlds/cleanup --backup-lock /run/aw-backup.lock)
+case $environment in
+    production)
+        read -r month requests < "$etc/cleanup-budget"
+        [[ $month =~ ^[0-9]{4}-[0-9]{2}$ && $requests =~ ^[0-9]+$ ]]
+        exec docker compose --env-file "$etc/project.env" -f "$etc/compose.yml" -f "$etc/cleanup.yml" \
+            --profile ops run --rm -T --no-deps cleanup "${gc[@]}" "$@" --r2-month "$month" --r2-requests "$requests"
+        ;;
+    staging)
+        exec 9<"$base/releases/.lock"
+        flock -sn 9 || { echo "Deployment busy; deferred"; exit 0; }
+        [[ ! -e $base/releases/hold && ! -e $base/releases/finished ]]
+        ;;
+esac
+read -r AW_RELEASE < "$base/status/deployed"
+[[ $AW_RELEASE =~ ^[0-9a-f]{40}$ ]]
+export AW_RELEASE
+exec docker compose --env-file "$etc/ids.env" -f "$etc/compose.yml" --profile ops run --rm -T --no-deps \
+    -v "$base/backups/.lock:/run/aw-backup.lock:ro" \
+    -v "$base/cleanup:/var/lib/alphaworlds/cleanup:rw" \
+    -v "$base/objects/observations:/objects/observations:rw" -e AW_OBSERVATION_DIR=/objects/observations \
+    -v "$base/objects/private:/objects/private:rw" -e AW_PRIVATE_DIR=/objects/private \
+    -v "$base/objects/predictors:/objects/predictors:rw" -e AW_PREDICTOR_DIR=/objects/predictors \
+    -e AW_STORAGE=filesystem migrate "${gc[@]}" "$@"

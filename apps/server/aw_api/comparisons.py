@@ -15,7 +15,7 @@ from . import scientific_rule, storage
 from .db import get_engine
 from .generate import TARGETS
 from .research_queue import publish_world
-from .research_sql import check_budget, controls, jsonb, query
+from .research_sql import check_budget, controls, jsonb, lock_offline_world, query
 
 
 # Frozen quotas. The default 20 include five nulls, five strong linear worlds and ten other mechanisms.
@@ -53,16 +53,22 @@ def _mint_design(bundle, family, strength, layout):
 def prepare_draw(world_type, *, target_ic=.20, n_bars=8000, n_assets=1, test_bars=512, n_paths=3):
     if world_type not in ("controlled", "realistic") or target_ic not in TARGETS:
         raise ValueError("Unknown comparison world type or target strength")
-    engine = get_engine()
-    with engine.begin() as conn:
-        settings = controls(conn)
-        check_budget(conn, settings)
+    layout = dict(n_bars=n_bars, n_assets=n_assets, test_bars=test_bars, n_paths=n_paths)
+    with get_engine().begin() as conn:
+        # Remote uploads and the next world's generation can exceed staging's 60s idle limit.
+        # Keep a bounded timeout while holding the upload locks through atomic publication.
+        query(conn, "SET LOCAL idle_in_transaction_session_timeout='10min'")
+        return _prepare_draw(conn, world_type, target_ic, layout)
+
+
+def _prepare_draw(conn, world_type, target_ic, layout):
+    settings = controls(conn)
+    check_budget(conn, settings)
     count = settings["cohort_size"]
     families = [_CYCLE[i % len(_CYCLE)] for i in range(count)]
     strata = [[MECHANISMS["blind", f], 0. if f == "null" else target_ic, n]
               for f, n in sorted(Counter(families).items())]
     secrets.SystemRandom().shuffle(families)
-    layout = dict(n_bars=n_bars, n_assets=n_assets, test_bars=test_bars, n_paths=n_paths)
     design = None
     publications = []
     for family in families:
@@ -77,28 +83,28 @@ def prepare_draw(world_type, *, target_ic=.20, n_bars=8000, n_assets=1, test_bar
         if design is None:
             # Register the prescribed population and minted build/rule before any assignment can exist.
             design = actual
-            with engine.begin() as conn:
-                query(conn, """INSERT INTO private.comparison_protocols(design) VALUES (:design)
+            with get_engine().begin() as registration:
+                query(registration, """INSERT INTO private.comparison_protocols(design) VALUES (:design)
                                ON CONFLICT (design) DO NOTHING""", design=jsonb(design))
-                protocol = query(conn, "SELECT id FROM private.comparison_protocols WHERE design=:design",
+                protocol = query(registration, "SELECT id FROM private.comparison_protocols WHERE design=:design",
                                  design=jsonb(design)).scalar_one()
         elif actual != design:
             raise ValueError("Generated worlds use different comparison protocols")
+        lock_offline_world(conn, world_id)
         manifest, ref = storage.store_world(world_id, bundle)
         publications.append(dict(world_id=world_id, family_code=bundle.truth["mechanism_id"],
                                  generator_version=bundle.truth["generator_version"], manifest=manifest, bundle_ref=ref))
 
     # All worlds become visible in one transaction. A failed draw cannot enter either allocation pool.
-    with engine.begin() as conn:
-        check_budget(conn, controls(conn))
-        draw = query(conn, """
-            INSERT INTO comparison_draws(protocol_id,world_type,evaluator_version,target_count)
-            VALUES (:protocol,:kind,:evaluator,:count) RETURNING id
-        """, protocol=protocol, kind=world_type, evaluator=EVALUATOR_VERSION, count=count).scalar_one()
-        for item in sorted(publications, key=lambda w: w["family_code"]):
-            publish_world(conn, **item, world_type=world_type, mode="blind", rule_version=EVALUATOR_VERSION)
-        query(conn, "UPDATE worlds SET comparison_draw_id=:draw WHERE id=ANY(CAST(:ids AS uuid[]))",
-              draw=draw, ids=[w["world_id"] for w in publications])
+    check_budget(conn, controls(conn))
+    draw = query(conn, """
+        INSERT INTO comparison_draws(protocol_id,world_type,evaluator_version,target_count)
+        VALUES (:protocol,:kind,:evaluator,:count) RETURNING id
+    """, protocol=protocol, kind=world_type, evaluator=EVALUATOR_VERSION, count=count).scalar_one()
+    for item in sorted(publications, key=lambda w: w["family_code"]):
+        publish_world(conn, **item, world_type=world_type, mode="blind", rule_version=EVALUATOR_VERSION)
+    query(conn, "UPDATE worlds SET comparison_draw_id=:draw WHERE id=ANY(CAST(:ids AS uuid[]))",
+          draw=draw, ids=[w["world_id"] for w in publications])
     return draw
 
 

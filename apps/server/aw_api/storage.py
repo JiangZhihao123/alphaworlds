@@ -56,7 +56,7 @@ def _path(kind: Kind, key: str) -> Path:
 
 
 @lru_cache(maxsize=8)
-def _r2_client(kind: Kind):
+def _r2_client(kind: Kind, *, single_attempt: bool = False):
     prefix = f"AW_R2_{kind.upper()}"
     endpoint = os.environ["AW_R2_ENDPOINT"]
     if urlsplit(endpoint).scheme != "https":
@@ -65,7 +65,8 @@ def _r2_client(kind: Kind):
         "s3", endpoint_url=endpoint, region_name="auto",
         aws_access_key_id=os.environ[f"{prefix}_ACCESS_KEY_ID"],
         aws_secret_access_key=os.environ[f"{prefix}_SECRET_ACCESS_KEY"],
-        config=Config(signature_version="s3v4", connect_timeout=5, read_timeout=30),
+        config=Config(signature_version="s3v4", connect_timeout=5, read_timeout=30,
+                      retries={"total_max_attempts": 1} if single_attempt else None),
     )
 
 

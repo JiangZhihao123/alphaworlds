@@ -72,6 +72,14 @@ def owner_report(agent_id: UUID, assignment_id: UUID, user: Owner):
         return reads.report(conn, agent_id, assignment_id)
 
 
+@router.get("/agents/{agent_id}/cohorts")
+def owner_cohorts(agent_id: UUID, user: Owner, cursor: UUID | None = None, limit: Limit = 20,
+                  agent_version_id: UUID | None = None):
+    with _transaction() as conn:
+        owned_agent(conn, agent_id, owner_id=user.id)
+        return reads.cohorts(conn, agent_id, agent_version_id, cursor, limit)
+
+
 @router.get("/admin/status")
 def admin_status(user: Admin):
     with _transaction() as conn:

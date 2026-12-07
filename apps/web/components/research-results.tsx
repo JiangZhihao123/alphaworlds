@@ -1,9 +1,9 @@
 import Link from "next/link";
-import { Empty, Time } from "@/components/ui";
+import { Empty, Pager, Time } from "@/components/ui";
 import { VersionChart } from "@/components/version-chart";
 import { label, modeTitle, numberFormat, shortId, worldTitle } from "@/lib/format";
 import { cohortMetrics, metrics, versionSeries } from "@/lib/metrics";
-import type { AssignmentReport, Cohort, Version } from "@/lib/types";
+import type { AssignmentReport, CohortPage } from "@/lib/types";
 
 function MetricTable({ values }: { values: ReturnType<typeof metrics> }) {
   if (!values.length) return <p className="muted">No reportable metrics are available.</p>;
@@ -20,12 +20,13 @@ function MetricTable({ values }: { values: ReturnType<typeof metrics> }) {
   </div>;
 }
 
-export function CohortResults({ batches, versions }: { batches: Cohort[]; versions: Version[] }) {
-  const series = versionSeries(batches, versions);
+export function CohortResults({ data, next, first }: { data: CohortPage; next: string | null; first?: string }) {
+  const batches = data.items;
+  const series = versionSeries(data.points);
   return <section className="panel stack">
     <h2>Blind evaluation cohorts</h2>
-    <p className="muted">Only cohorts with a verified comparison key, matching world type and matching evaluation rules can be joined in a version chart.</p>
-    {series.map((item, index) => <VersionChart key={index} series={item} />)}
+    <p className="muted">Each chart compares versions on independent worlds with matching mechanisms, difficulty, sample sizes and scoring rules.</p>
+    {series.map((item) => <VersionChart key={item.protocol} series={item} />)}
     {batches.length ? <>
       {!series.length && <p className="small muted">No comparable version series in this view. Review each cohort’s sample and reported metrics separately.</p>}
       <ul className="list">
@@ -34,6 +35,7 @@ export function CohortResults({ batches, versions }: { batches: Cohort[]; versio
             <h3>{worldTitle[batch.world_type]} cohort <span className="mono">{shortId(batch.batch_id)}</span></h3>
             <p className="small muted">{label(batch.status)} · {batch.completed_count} of {batch.target_count} worlds completed</p>
             <p className="small muted">Version <span className="mono">{shortId(batch.agent_version_id)}</span> · Evaluator <span className="mono">{batch.evaluator_version}</span></p>
+            {batch.comparison_key && <p className="small muted">Matched protocol <span className="mono">{shortId(batch.comparison_key)}</span></p>}
             {typeof batch.metrics?.calibration_status === "string" && <p className="small muted">Calibration {label(batch.metrics.calibration_status).toLowerCase()}</p>}
           </div>
           {batch.metrics ? <MetricTable values={cohortMetrics(batch)} />
@@ -43,6 +45,7 @@ export function CohortResults({ batches, versions }: { batches: Cohort[]; versio
         </li>)}
       </ul>
     </> : <Empty title="No blind cohorts in this view">A blind evaluation assignment starts a cohort for its Agent version and world type.</Empty>}
+    <Pager next={next} first={first} />
   </section>;
 }
 

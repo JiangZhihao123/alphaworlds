@@ -4,7 +4,7 @@ DELETE FROM web_sessions;
 UPDATE agent_credentials SET revoked_at=clock_timestamp() WHERE revoked_at IS NULL;
 -- Native OAuth grants and pending consents are required in both current and 0008 checkpoints.
 DO $$ BEGIN
- IF EXISTS (SELECT FROM alembic_version WHERE version_num IN ('0008_mcp_oauth','0009_traffic'))
+ IF EXISTS (SELECT FROM alembic_version WHERE version_num IN ('0008_mcp_oauth','0009_traffic','0010_account_blind'))
  OR to_regclass('public.mcp_oauth_requests') IS NOT NULL
  OR to_regclass('public.mcp_oauth_grants') IS NOT NULL
  OR to_regclass('public.mcp_oauth_spent_refresh') IS NOT NULL THEN
@@ -16,7 +16,8 @@ DO $$ BEGIN
  END IF;
 END $$;
 UPDATE evaluation_batches SET release_certified=false, comparison_key=NULL WHERE status='open';
--- Existing open cohorts pick their next enrolled member by status; blind_reserved fences only new draws.
+-- A lost write may have reserved any old world for an account. Fence the shared pool for all new draws.
+-- Open cohorts select already enrolled members by status, so retire their unissued members separately.
 UPDATE worlds w SET status='retired'
 FROM batch_members m JOIN evaluation_batches b ON b.id=m.batch_id
 WHERE w.id=m.world_id AND w.mode='blind' AND w.status='ready' AND b.status='open'

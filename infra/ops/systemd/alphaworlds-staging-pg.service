@@ -1,0 +1,30 @@
+[Unit]
+Description=AlphaWorlds staging private PostgreSQL 17
+After=local-fs.target
+
+[Service]
+Type=notify
+User=awstagepg
+Group=awstagepg
+RuntimeDirectory=alphaworlds-staging-pg
+RuntimeDirectoryMode=0755
+ExecStart=/usr/lib/postgresql/17/bin/postgres -D /srv/alphaworlds-staging/pgdata
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=60
+KillSignal=SIGINT
+OOMScoreAdjust=300
+CPUQuota=50%
+MemoryHigh=160M
+MemoryMax=224M
+TasksMax=48
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/srv/alphaworlds-staging/pgdata
+RestrictAddressFamilies=AF_UNIX
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

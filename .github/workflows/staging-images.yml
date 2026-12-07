@@ -1,0 +1,47 @@
+name: Package staging images
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    if: github.ref == 'refs/heads/master'
+    uses: ./.github/workflows/ci.yml
+  images:
+    if: github.ref == 'refs/heads/master'
+    needs: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Build and exercise pinned runtime images off-host
+        run: |
+          for component in server web; do
+            docker build --platform linux/amd64 --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+              -t "alphaworlds-staging-$component:$GITHUB_SHA" -f "infra/images/$component.Dockerfile" .
+          done
+          docker run --rm --network none --read-only -e AW_ENV=test -e COOKIE_SECRET=ci-image-cookie-secret-minimum-32-chars \
+            -e AW_DOWNLOAD_SECRET=ci-image-observation-key-minimum-32-chars \
+            -e PUBLIC_BASE_URL=http://127.0.0.1:8000 -e AW_STORAGE=filesystem \
+            -e DATABASE_URL=postgresql+psycopg://aw_app@/alphaworlds \
+            "alphaworlds-staging-server:$GITHUB_SHA" python -c 'from aw_api.main import app; from aw_api import worker, generate; assert app'
+          docker run --rm --network none --read-only "alphaworlds-staging-web:$GITHUB_SHA" node --check server.js
+      - name: Export the verified revision
+        run: |
+          set -o pipefail
+          mkdir packed
+          images=("alphaworlds-staging-server:$GITHUB_SHA" "alphaworlds-staging-web:$GITHUB_SHA")
+          docker image inspect --format '{{.Size}}' "${images[@]}" | awk '{s+=$1} END {printf "%.0f\n",s}' > packed/image-bytes
+          docker save "${images[@]}" | gzip -1 > packed/images.tar.gz
+          cd packed && sha256sum images.tar.gz image-bytes > SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: staging-${{ github.sha }}
+          path: packed/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error

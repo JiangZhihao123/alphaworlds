@@ -1,0 +1,59 @@
+#!/bin/bash
+# Apply preloaded, revision-labelled images to loopback staging only.
+set -euo pipefail
+umask 077
+[[ $EUID == 0 && $# == 1 && $1 =~ ^[0-9a-f]{40}$ ]] || { echo 'Usage (root): apply-staging FULL_GIT_SHA' >&2; exit 2; }
+target=$1
+base=/srv/alphaworlds-staging
+etc=/etc/alphaworlds-staging
+exec 9>"$base/releases/.lock"
+flock -n 9 || { echo 'Another staging deployment is active' >&2; exit 1; }
+for image in server web; do
+    ref="alphaworlds-staging-$image:$target"
+    [[ $(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$ref") == "$target" ]]
+    [[ $(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$ref") == linux/amd64 ]]
+done
+free_kb=$(df -Pk "$base" | awk 'NR==2 {print $4}')
+avail_kb=$(awk '$1=="MemAvailable:" {print $2}' /proc/meminfo)
+if (( free_kb < 2*1024*1024 || avail_kb < 1024*1024 )); then
+    echo 'Insufficient headroom (requires 2 GiB disk, 1 GiB available RAM)' >&2; exit 1
+fi
+export AW_RELEASE=$target
+compose=(docker compose --env-file "$etc/ids.env" -f "$etc/compose.yml")
+"${compose[@]}" --profile ops config --quiet
+systemctl start alphaworlds-staging-backup.service
+prev=''
+if [[ -s $base/status/deployed ]]; then read -r prev < "$base/status/deployed"; fi
+smoke() {
+    for path in /health/live /health/ready /; do
+        [[ $(curl --max-time 8 --silent --output /dev/null --write-out '%{http_code}' "http://127.0.0.1:18440$path") == 200 ]] || return 1
+    done
+    local code
+    code=$(curl --max-time 8 --silent --output /dev/null --write-out '%{http_code}' -H 'Accept: application/json, text/event-stream' -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' http://127.0.0.1:18440/mcp)
+    [[ $code == 401 ]]
+}
+# Only forward/backward-compatible schema changes belong in this deploy path.
+# Stop this project's worker during migration; failed transactional migration
+# keeps the old app version selected and resumes its worker.
+if [[ -n $prev ]]; then AW_RELEASE=$prev "${compose[@]}" stop worker; fi
+if ! "${compose[@]}" --profile ops run --rm --no-deps migrate; then
+    if [[ -n $prev ]]; then AW_RELEASE=$prev "${compose[@]}" up -d worker; fi
+    exit 1
+fi
+if "${compose[@]}" up -d --wait --wait-timeout 120 api worker web &&
+    systemctl enable --now alphaworlds-staging-gateway.service && smoke; then
+    printf '%s\n' "$target" > "$base/status/.deployed"
+    mv "$base/status/.deployed" "$base/status/deployed"
+    echo "Loopback staging passed HTTP smoke at $target"
+    exit 0
+fi
+if [[ -n $prev && $prev != "$target" ]]; then
+    echo "Staging smoke failed; restoring previous application images $prev" >&2
+    export AW_RELEASE=$prev
+    if "${compose[@]}" up -d --wait --wait-timeout 120 api worker web && smoke; then exit 1; fi
+fi
+systemctl disable --now alphaworlds-staging-gateway.service
+"${compose[@]}" stop api worker web
+mv -f "$base/status/deployed" "$base/status/last-deployed" 2>/dev/null || true
+echo 'Staging stopped after failed smoke; DB retained for inspection' >&2
+exit 1

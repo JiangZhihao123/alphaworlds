@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily encrypted AlphaWorlds staging checkpoint
+
+[Timer]
+OnCalendar=*-*-* 03:15 UTC
+Persistent=true
+RandomizedDelaySec=10m
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,22 @@
+#!/bin/bash
+# Operator workstation. Transfer reviewed project ops and only a PUBLIC key.
+set -euo pipefail
+umask 077
+here=$(cd -- "$(dirname -- "$0")" && pwd)
+vault="$HOME/.local/share/alphaworlds-staging"
+keys="$vault/recovery-key"
+install -d -m 0700 "$vault" "$keys"
+pub="$vault/backup-recipient.gpg"
+if [[ ! -s $pub ]]; then
+    if ! gpg --batch --no-options --homedir "$keys" --list-secret-keys --with-colons | grep -q '^sec:'; then
+        gpg --batch --no-options --homedir "$keys" --passphrase '' --quick-generate-key 'AlphaWorlds staging backup' rsa3072 encr 0
+    fi
+    gpg --batch --no-options --homedir "$keys" --export 'AlphaWorlds staging backup' > "$pub"
+fi
+server=(ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes us-2)
+remote=$("${server[@]}" 'umask 077; mktemp -d /tmp/alphaworlds-install.XXXXXXXX')
+[[ $remote =~ ^/tmp/alphaworlds-install\.[[:alnum:]]+$ ]]
+cleanup() { "${server[@]}" "rm -rf -- '$remote'"; }
+trap cleanup EXIT
+COPYFILE_DISABLE=1 tar -C "$here/.." -cf - ops compose | "${server[@]}" "tar -C '$remote' -xf -"
+"${server[@]}" "cat > '$remote/recipient.gpg' && sudo -n '$remote/ops/install-staging' '$remote/recipient.gpg'" < "$pub"

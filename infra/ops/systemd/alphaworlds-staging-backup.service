@@ -1,0 +1,22 @@
+[Unit]
+Description=Encrypt AlphaWorlds staging database and objects
+After=alphaworlds-staging-pg.service
+Requires=alphaworlds-staging-pg.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/alphaworlds-staging/backup
+UMask=0077
+Nice=15
+IOSchedulingClass=idle
+CPUQuota=30%
+MemoryMax=128M
+TasksMax=24
+TimeoutStartSec=25min
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/srv/alphaworlds-staging/backups
+RuntimeDirectory=alphaworlds-staging-backup
+RuntimeDirectoryMode=0700
+LimitFSIZE=512M

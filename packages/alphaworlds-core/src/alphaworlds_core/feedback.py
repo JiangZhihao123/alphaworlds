@@ -74,6 +74,8 @@ def training_feedback(*, mode: str, truth: dict, result: dict) -> dict:
     limitations = ["The submitted experiment history has not been independently verified."]
     if result["calibration_status"] == "uncalibrated":
         limitations.append("Formal discovery evidence thresholds are uncalibrated for this evaluation.")
+    elif result["has_target"] and result["detectable_target"] is None:
+        limitations.append("The evaluation rule has no detectable-target qualification for this stratum.")
     if scope == "injected_component_only":
         limitations.append("The paired background can contain additional unknown directional signals.")
     evaluation = {

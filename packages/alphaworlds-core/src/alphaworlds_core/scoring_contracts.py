@@ -5,7 +5,7 @@ import math
 import numpy as np
 import polars as pl
 
-EVALUATOR_VERSION = "alpha-evaluator-v0.1.0"
+EVALUATOR_VERSION = "alpha-evaluator-v0.1.1"
 RESULT_SCHEMA_VERSION = "1.0"
 
 
@@ -50,6 +50,8 @@ def check_panel(frame: pl.DataFrame) -> None:
         raise ScoringDataError("timestamp must be a datetime, date or integer bar index")
     if frame["asset_id"].null_count() or frame["timestamp"].null_count():
         raise ScoringDataError("asset_id and timestamp must be nonnull")
+    if schema["asset_id"] == pl.String and (frame["asset_id"] == "").any():
+        raise ScoringDataError("asset_id must be nonempty")
     if frame.select("asset_id", "timestamp").is_duplicated().any():
         raise ScoringDataError("duplicate asset and timestamp")
 

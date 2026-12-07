@@ -51,7 +51,7 @@ background returns and oracle values.
 
 ## Scores and independent paths
 
-`alpha-evaluator-v0.1.0` compares one submission with frozen hidden paths. The
+`alpha-evaluator-v0.1.1` compares one submission with frozen hidden paths. The
 three decisions are `found`, `not_found` and `insufficient_evidence`. A found
 decision requires a predictor. For the other decisions a missing predictor is
 valid. Confidence is a finite probability in [0, 1]. The scorer separately
@@ -59,7 +59,9 @@ validates each prediction frame against its complete path. Both sides require
 unique opaque string row IDs and exactly matching key sets. Each asset has
 one observation per timestamp. Paths use distinct row IDs. A malformed
 submission raises `InvalidSubmission`. A malformed trusted path or
-incompatible calibration raises `ScoringDataError`.
+incompatible calibration raises `ScoringDataError`. Every positive hidden
+path must have a finite, nonconstant oracle. A corrupt path invalidates the
+entire world before any discovery classification or aggregation.
 
 * **Signed recovery** is path Pearson or Spearman correlation against the
   controlled conditional mean or the realistic injected log-return component.
@@ -78,12 +80,18 @@ incompatible calibration raises `ScoringDataError`.
   metric requires all its paths to define that metric. Constant inputs,
   missing predictions, strict null oracle and absent injections have explicit
   reasons and a JSON null. Valid and total path counts accompany each metric.
-  A deterministic 999-draw percentile interval resamples whole independent
-  paths using seed 92051, preserving time and cross-asset dependence within
-  each draw. A cohort mean resamples entire worlds in the same manner. Fewer
-  than three units yields no interval. An interval from three paths can be
-  very coarse. Independent agent replications remain the unit for comparing
-  agent-learning experiments.
+  Fewer than 30 independent paths (or worlds for a cohort mean) yields a
+  point estimate and sample counts with an unavailable interval. With 30 or
+  more units, a bounded metric uses a two-sided Hoeffding interval clipped to
+  its known bounds. Its half-width is (upper − lower) sqrt(log(40)/(2 n)).
+  Correlations have range [−1, 1], the paired IC difference [−2, 2], and
+  Brier and drawdown [0, 1]. This bound is conservative under independent
+  sampling. Economic metrics without fixed bounds and amplitude RMSE retain
+  a private, descriptive 2.5th–97.5th percentile range from 999 whole-unit
+  bootstrap draws (seed 92051). These ranges require observed between-unit
+  variation and have no claimed confidence coverage. Their `ci95` remains
+  unavailable. Independent agent repetitions remain the unit for comparing
+  agent-learning experiments. [Hoeffding's bounded-sum inequality](https://doi.org/10.1080/01621459.1963.10500830)
 * **Realistic pairs** use the supplied fixed scores on both total and paired
   background returns. If `background_return` is present the scorer verifies
   `target_return = background_return + oracle` within float64 tolerance, then
@@ -91,6 +99,9 @@ incompatible calibration raises `ScoringDataError`.
   fixed, including when a price-based predictor would change on an entirely
   different price history. An absent pair has an explicit unavailable reason.
   A found declaration without an injection is an `unverified_background_claim`.
+  `injected_claim_rate` and `uninjected_claim_rate` report the fractions
+  declaring found in each supported stratum. These descriptive rates count
+  declarations independently of recovery.
   Strict directional false positives are defined exclusively on controlled
   nulls.
 * **Simulator** fits one RMS scale to the frozen predictor's visible training
@@ -120,8 +131,11 @@ positive counts as a miss. Positive worlds outside the qualified stratum have
 unknown detectability and remain in continuous recovery summaries. The TPR
 denominator contains detectable positive worlds. The FPR denominator contains
 all controlled nulls. Precision divides confirmed discoveries by all found
-declarations and is unavailable when any declared positive's eligibility is
-unknown.
+declarations in a prospectively closed qualified-positive/null population.
+The trusted scorer accepts `qualified_only=True` only with an enrolled rule
+and rejects any unqualified positive in that population. The default mixed
+population always withholds public precision, independently of the actual
+number of weak claims.
 
 The private report records `has_target`, `detectable_target` (true, false or
 unknown), `confirmed_discovery`, versions, decision, path metrics and sample
@@ -136,25 +150,30 @@ templates make no assumptions about unrecorded agent experiments.
 `aggregate_results` accepts only compatible evaluator, calibration and
 annualization versions. It returns one fixed set of world-macro means or
 world-level rates per public world type. Each released metric includes its
-number of contributing worlds and a 95% interval, rounded to three decimals.
+number of contributing worlds and, when supported, an interval rounded to three decimals.
 For binomial rates and qualification audits the interval is Wilson's score
 interval. [SciPy interval definition](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats._result_classes.BinomTestResult.proportion_ci.html)
 
 Counts, estimates and intervals for unsupported cells are all suppressed.
-The minimum support is five worlds. A nonempty excluded complement must
-also contain at least five. Truth-conditioned results require at least five
-positive and five negative worlds. If declarations vary, a binary rate also
-requires at least five worlds in each truth-by-found cell. Brier publication
+All truth-conditioned fields share a single release gate. It crosses the
+exact declaration, predictor state (absent, constant on all paths, constant
+on some paths, or variable on all paths) and the availability of published
+unconditional metrics. Every observed combination must contain at least
+five members of **each** truth class prescribed by the cohort design.
+A mixed calibrated design requires null, qualified positive and unqualified
+positive even when one of those classes has zero observed members. A closed
+qualified design requires null and qualified positive. An uncalibrated cohort
+requires target-present and target-absent. Consequently, swapping the hidden
+label of a lone scored abstainer cannot switch the release of one denominator
+relative to another. Small eligible subsets and complements are withheld.
+Small event counts and their complements, including zero, are withheld for
+rates except when uniform public declarations already determine that rate.
+Brier publication
 additionally requires a common submitted confidence across the entire public
 world type and sufficiently many qualified positives. This prevents
 agent-chosen probability weights from encoding individual labels in an exact
 mean. Per-world scores, individual probabilities, path data, confidence bins
 and diagnostic templates stay private.
-
-For recovery and confirmed discovery the same cell-size guard applies when
-some worlds have an absent or constant score on a hidden path. Otherwise
-omitting one predictor could make the availability of a metric reveal that
-particular world's label.
 
 The service owns assignment uniqueness, mode and finalization of a disjoint
 prespecified cohort. Publish the projection once, after the whole cohort
@@ -231,7 +250,8 @@ unrelated comparator is standard Gaussian noise from an independent stream
 for each hidden path. Use 256 worlds in each of calibration-null,
 calibration-decoy, audit-null and audit-positive, with seed domains 7041 to
 7044 in that order. Reference world IDs are UUIDv5 in a dedicated research
-namespace. The source module hashes and library versions form part of the
+namespace (`reference_world_id(domain, index)`). The source module hashes,
+library versions, operating system and CPU architecture form part of the
 profile. These calibration worlds are private reserved draws, outside every
 agent's assignment pool. Domain 7045 is reserved for a subsequent frozen-rule
 smoke check. Report the audit even if it fails.
@@ -267,8 +287,62 @@ requires fresh IDs, the matching panel and a qualified audit. An unmatched
 design uses the versioned continuous-only protocol. A prospective service
 decision must select that protocol before the cohort starts.
 
-The public type-level summaries keep the stable evaluator identifier
-`alpha-evaluator-v0.1.0` and separately identify the evidence calibration.
+The public summaries carry evaluator `alpha-evaluator-v0.1.1` and an
+independent evidence calibration version. Version 0.1.1 changes cohort
+disclosure and uncertainty reporting and rejects degenerate positive paths.
+Cohorts cannot mix reports across evaluator versions.
 The default is `discovery-evidence-v1-uncalibrated`. The two empirical
 cutoffs concern this fixed reference design. They do not estimate the
 declaration FPR of arbitrary agents under an arbitrary research strategy.
+
+### Recorded verification, 2026-12-07
+
+The AC-05 run used three independent paths of 2,048 observations. The signed Pearson
+recoveries for oracle, positive affine equivalent, monotone transform,
+partial, reversed and unrelated predictions were respectively 1.00000,
+1.00000, 0.96286, 0.70989, −1.00000 and 0.01059. The monotone prediction had
+rank recovery 1.00000. The affine equivalent had raw RMSE 0.10048, compared
+with zero for the oracle. Constant predictions produced JSON null with
+`constant_score`. The analytical oracle's realized return IC was 0.31874.
+
+The analytical reference's frozen return-IC threshold was 0.088513. In the
+independent audit, X exceeded it in 4/128 null worlds (95% Wilson interval
+0.012–0.078) and 128/128 positive worlds (0.971–1.000). The unrelated U
+exceeded it in 7/128 of the same positive worlds (0.027–0.109).
+
+The full generator run used generator commit `0151df4`, evaluator 0.1.1,
+post-freeze replication protocol commit `1298d7d`, CPython 3.12.12,
+NumPy 2.5.5, SciPy 1.18.1 and Polars 1.44.2 on macOS arm64. In 256 null
+and 256 independent positive-decoy fitting worlds, the order-statistic
+cutoffs were 0.04347111 for return IC and 0.04149006 for signed recovery.
+The following counts apply those same gates to independent records.
+
+| Reference measurement | Initial independent audit (95% Wilson) | Post-freeze replication (95% Wilson) |
+| --- | --- | --- |
+| Strict null, observable baseline exceeds return cutoff | 7/256 (0.0133–0.0554) | 16/256 (0.0388–0.0991) |
+| Linear positive, unrelated comparator exceeds recovery cutoff | 12/256 (0.0270–0.0801) | 5/256 (0.0084–0.0449) |
+| Linear positive, observable baseline passes both gates | 256/256 (0.9852–1.0000) | 256/256 (0.9852–1.0000) |
+| Linear positive, oracle passes both gates | 256/256 (0.9852–1.0000) | 256/256 (0.9852–1.0000) |
+
+The 1,024 fit/audit worlds and 512 post-freeze worlds met the prespecified
+criteria for this one profile. The calibration ID was
+`discovery-evidence-v1-ce0a5fa19befbf4a708fca80475fa16a3aecf394af247af3167d22372b1d69cb`.
+The generated private evidence file had SHA-256
+`f0a888f98ed64233be11d10444d0031be3bcf63763d99bfe00a223eafc13d82f`.
+To repeat the replication, call `reference_comparison(7051, i, positive=False)`
+and `reference_comparison(7052, i, positive=True)` for i = 0…255, check the
+profile and disjoint IDs, and apply the already fitted cutoffs. For the
+7045 smoke, a new observed-feature baseline had return IC 0.20807 and
+recovery 0.87464 on the linear world. A found declaration on the strict
+null counted as a false positive even with return IC −0.02313. Evidence for
+other strengths, generator families and real-market transfer remains open.
+
+The interval regression checked bounded outcomes at 30 and 100 independent
+units by exact binomial enumeration of a two-point distribution on [−1, 1].
+The lowest coverage over 1,001 equally spaced probabilities from 0.0001 to
+0.9999 was 99.06% and 99.32%, respectively. In a separate check of unbounded
+means, 2,000 independent samples per size and distribution gave bootstrap
+coverage of 94.20% and 94.10% for normal draws, and 81.35% and 85.40% for
+centered lognormal draws with log-scale standard deviation 1.5. Seeds were
+`SeedSequence([8130, n, distribution_index])`, with normal at index 0.
+This undercoverage is why the latter diagnostic is kept outside `ci95`.

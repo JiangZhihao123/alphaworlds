@@ -3,10 +3,11 @@
 import argparse
 import hashlib
 import json
+import platform
 from dataclasses import asdict
 from functools import lru_cache
 from pathlib import Path
-from uuid import NAMESPACE_URL, uuid5
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 import numpy as np
 
@@ -40,17 +41,24 @@ def controlled_profile(provenance: dict) -> str:
         "scale": provenance["calibration_version"],
         "source_sha256": _source_digest(),
         "environment": provenance["environment"],
+        "os": platform.system(),
+        "architecture": platform.machine(),
         "baseline": "lag-product-scan/1",
         **{k: config[k] for k in ("mode", "n_bars", "test_bars", "n_assets", "n_paths")},
     }
     return json.dumps(design, separators=(",", ":"), sort_keys=True)
 
 
+def reference_world_id(domain: int, index: int) -> UUID:
+    """Opaque ID reserved by the preregistered reference or replication draw."""
+    tag = f"urn:alphaworlds:research:controlled-linear20-v1:{domain}:{index}"
+    return uuid5(NAMESPACE_URL, tag)
+
+
 def reference_world(domain: int, index: int, family: str):
     from .worlds import generate_controlled
 
-    tag = f"urn:alphaworlds:research:controlled-linear20-v1:{domain}:{index}"
-    world_id = uuid5(NAMESPACE_URL, tag)
+    world_id = reference_world_id(domain, index)
     seed = int(np.random.SeedSequence([domain, index, 0]).generate_state(1, dtype=np.uint64)[0])
     bundle = generate_controlled(
         world_id=world_id,

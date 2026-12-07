@@ -1,0 +1,9 @@
+[Unit]
+Description=Sweep unreferenced AlphaWorlds %i artifacts
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/alphaworlds/cleanup-storage %i --apply
+TimeoutStartSec=10min
+UMask=0077

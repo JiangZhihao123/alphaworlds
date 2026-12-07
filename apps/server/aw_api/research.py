@@ -1,0 +1,195 @@
+"""Authenticated research business operations, shared by Remote MCP and owner read models."""
+
+from hashlib import sha256
+from uuid import UUID
+
+from fastapi.encoders import jsonable_encoder
+from pydantic import ValidationError
+
+from alphaworlds_core.scoring_contracts import EVALUATOR_VERSION
+
+from . import research_reads as reads
+from . import storage
+from .db import get_engine
+from .errors import ServiceError
+from .identity import emit_activity
+from .research_models import TOOL_MODELS, canonical_json
+from .research_sql import check_budget, consume_rate, controls, jsonb, no_world, owned_agent, owned_version, query
+from .research_web import router
+
+__all__ = ["call_tool", "router"]
+
+
+def _blind_member(conn, agent_id, version, world_type, count):
+    keys = dict(agent=agent_id, version=version, world_type=world_type, evaluator=EVALUATOR_VERSION)
+    batch_id = query(conn, """
+        SELECT id FROM evaluation_batches WHERE agent_id=:agent AND agent_version_id=:version
+        AND world_type=:world_type AND evaluator_version=:evaluator AND status='open'
+    """, **keys).scalar()
+    if batch_id is None:
+        # Reserve the whole set before any observation, prediction or outcome can influence membership.
+        candidates = query(conn, """
+            SELECT w.id FROM worlds w JOIN world_families f ON f.id=w.family_id
+            WHERE w.status='ready' AND w.mode='blind' AND w.world_type=:world_type
+                AND w.rule_version=:evaluator AND f.enabled
+                AND NOT EXISTS (SELECT 1 FROM batch_members m WHERE m.agent_id=:agent AND m.world_id=w.id)
+            ORDER BY random() LIMIT :count
+        """, **keys, count=count).scalars().all()
+        if len(candidates) != count:
+            raise no_world()
+        batch_id = query(conn, """
+            INSERT INTO evaluation_batches(agent_id,agent_version_id,world_type,evaluator_version,target_count)
+            VALUES (:agent,:version,:world_type,:evaluator,:count) RETURNING id
+        """, **keys, count=count).scalar_one()
+        query(conn, """
+            INSERT INTO batch_members(batch_id,agent_id,world_id,slot)
+            SELECT :batch,:agent,u.id,u.slot FROM unnest(CAST(:members AS uuid[]))
+                WITH ORDINALITY AS u(id,slot)
+        """, batch=batch_id, agent=agent_id, members=candidates)
+    member = query(conn, """
+        SELECT m.world_id FROM batch_members m WHERE m.batch_id=:batch
+        AND NOT EXISTS (SELECT 1 FROM assignments a WHERE a.batch_id=m.batch_id AND a.world_id=m.world_id)
+        ORDER BY m.slot LIMIT 1
+    """, batch=batch_id).scalar()
+    if member is None:
+        raise ServiceError("NOT_READY", "Finish the current blind cohort before starting another.",
+                           retryable=True, retry_after_seconds=10)
+    return member, batch_id
+
+
+def _get_world(conn, agent, args, settings):
+    if args.assignment_id is not None:
+        item = reads.assignment(conn, agent["id"], args.assignment_id)
+        if (args.mode != item["mode"] or
+                (args.world_type is not None and args.world_type != item["world_type"]) or
+                (args.agent_version_id is not None and args.agent_version_id != item["agent_version_id"])):
+            raise ServiceError("CONFLICT", "Recovery parameters do not match the assigned world.")
+        return {"assignment_id": args.assignment_id}
+    check_budget(conn, settings, agent["owner_id"])
+    version = owned_version(conn, agent["id"], args.agent_version_id or agent["current_version_id"])
+    world_type = args.world_type or "controlled"
+    batch_id = None
+    if args.mode == "blind":
+        world_id, batch_id = _blind_member(conn, agent["id"], version, world_type, settings["cohort_size"])
+    else:
+        world_id = query(conn, """
+            SELECT w.id FROM worlds w JOIN world_families f ON f.id=w.family_id
+            WHERE w.status='ready' AND w.mode='training' AND w.world_type=:world_type
+                AND w.rule_version=:evaluator AND f.enabled
+                AND NOT EXISTS (SELECT 1 FROM assignments a WHERE a.agent_id=:agent AND a.world_id=w.id)
+            ORDER BY w.id LIMIT 1
+        """, world_type=world_type, evaluator=EVALUATOR_VERSION, agent=agent["id"]).scalar()
+        if world_id is None:
+            raise no_world()
+    assignment_id = query(conn, """
+        INSERT INTO assignments(agent_id,agent_version_id,world_id,mode,world_type,evaluator_version,batch_id)
+        VALUES (:agent,:version,:world,:mode,:world_type,:evaluator,:batch) RETURNING id
+    """, agent=agent["id"], version=version, world=world_id, mode=args.mode, world_type=world_type,
+          evaluator=EVALUATOR_VERSION, batch=batch_id).scalar_one()
+    return {"assignment_id": assignment_id}
+
+
+def _submit(conn, agent, args, settings):
+    item = reads.assignment(conn, agent["id"], args.assignment_id)
+    if args.agent_version_id != item["agent_version_id"]:
+        raise ServiceError("CONFLICT", "The version must match the frozen assignment.")
+    if item["status"] not in ("assigned", "invalid"):
+        raise ServiceError("CONFLICT", "This assignment cannot accept a new revision.")
+    check_budget(conn, settings, agent["owner_id"])
+    active = query(conn, """
+        SELECT count(*) FROM evaluations e JOIN assignments a ON a.id=e.assignment_id
+        WHERE a.agent_id=:agent AND e.status IN ('queued','running','retry_wait')
+    """, agent=agent["id"]).scalar_one()
+    if active >= settings["agent_concurrency"]:
+        raise ServiceError("RATE_LIMITED", "The Agent has reached its active evaluation limit.",
+                           retryable=True, retry_after_seconds=10)
+    checksum = None
+    if args.predictor is not None:
+        body = canonical_json(args.predictor.model_dump(mode="json"))
+        checksum = storage.save_predictor(body)
+        if checksum != sha256(body).hexdigest():
+            raise ServiceError("INTERNAL_RETRYABLE", "The stored predictor failed verification.",
+                               retryable=True, retry_after_seconds=10)
+    submission = query(conn, """
+        INSERT INTO submissions(assignment_id,revision,decision,confidence_alpha,predictor_hash,evidence,request_id)
+        SELECT :assignment,coalesce(max(revision),0)+1,:decision,:confidence,:hash,:evidence,:key
+        FROM submissions WHERE assignment_id=:assignment RETURNING id
+    """, assignment=args.assignment_id, decision=args.decision, confidence=args.confidence_alpha,
+          hash=checksum, evidence=jsonb(args.evidence), key=args.request_id).scalar_one()
+    evaluation = query(conn, """
+        INSERT INTO evaluations(submission_id,assignment_id,mode,evaluator_version)
+        VALUES (:submission,:assignment,:mode,:evaluator) RETURNING id
+    """, submission=submission, assignment=args.assignment_id, mode=item["mode"],
+          evaluator=item["evaluator_version"]).scalar_one()
+    query(conn, "INSERT INTO jobs(type,target_id) VALUES ('evaluate',:id)", id=evaluation)
+    query(conn, "UPDATE assignments SET status='submitted' WHERE id=:id", id=args.assignment_id)
+    return {"submission_id": submission, "evaluation_id": evaluation, "status": "queued"}
+
+
+def _evolve(conn, agent, args, settings):
+    parent = owned_version(conn, agent["id"], args.parent_version_id or agent["current_version_id"])
+    row = query(conn, """
+        INSERT INTO agent_versions(agent_id,parent_id,base_model,runtime,config_hash,change_summary)
+        VALUES (:agent,:parent,:model,:runtime,:hash,:summary) RETURNING id AS agent_version_id,created_at
+    """, agent=agent["id"], parent=parent, model=args.base_model, runtime=args.runtime,
+          hash=args.config_hash, summary=args.change_summary).mappings().one()
+    query(conn, "UPDATE agents SET current_version_id=:version,updated_at=now() WHERE id=:agent",
+          version=row["agent_version_id"], agent=agent["id"])
+    emit_activity(conn, agent_id=agent["id"], event_id=row["agent_version_id"], event_kind="version_recorded")
+    return dict(row)
+
+
+_MUTATIONS = {"get_world": _get_world, "submit_discovery": _submit, "record_evolution": _evolve}
+
+
+def _mutate(conn, name, agent, args, settings):
+    args_json = args.model_dump(mode="json", exclude={"request_id"})
+    fingerprint = sha256(canonical_json(args_json)).digest()
+    previous = query(conn, """
+        SELECT payload_hash,result FROM idempotency_keys WHERE agent_id=:agent AND tool=:tool AND key=:key
+    """, agent=agent["id"], tool=name, key=args.request_id).mappings().first()
+    if previous is not None:
+        if previous["payload_hash"] != fingerprint:
+            raise ServiceError("CONFLICT", "This request ID was already used with different arguments.")
+        return previous["result"]
+    result = jsonable_encoder(_MUTATIONS[name](conn, agent, args, settings))
+    query(conn, """
+        INSERT INTO idempotency_keys(agent_id,tool,key,payload_hash,result)
+        VALUES (:agent,:tool,:key,:hash,:result)
+    """, agent=agent["id"], tool=name, key=args.request_id, hash=fingerprint, result=jsonb(result))
+    return result
+
+
+def call_tool(agent_id: UUID, name: str, args: dict) -> dict:
+    model = TOOL_MODELS.get(name)
+    if model is None:
+        raise ServiceError("VALIDATION_ERROR", "Unknown research tool.")
+    try:
+        params = model.model_validate(args)
+    except (ValidationError, ValueError, RecursionError):
+        raise ServiceError("VALIDATION_ERROR", "Invalid research tool arguments.") from None
+    engine = get_engine()
+    # Failed work and conflicting requests still consume the authenticated caller's minute budget.
+    with engine.begin() as conn:
+        owned_agent(conn, agent_id)
+        consume_rate(conn, agent_id, controls(conn)["requests_per_minute"])
+    with engine.begin() as conn:
+        agent = owned_agent(conn, agent_id, lock=name in _MUTATIONS)
+        if name in _MUTATIONS:
+            result = _mutate(conn, name, agent, params, controls(conn))
+            if name == "get_world":
+                result = reads.assignment(conn, agent_id, result["assignment_id"])
+        elif name == "get_world_schema":
+            manifest = reads.assignment(conn, agent_id, params.assignment_id)["manifest"]
+            result = {k: manifest[k] for k in
+                      ("schema_version", "columns", "temporal_rules", "predictor_contract", "evaluation_rules")}
+        elif name == "get_evaluation":
+            result = (reads.batch(conn, agent_id, params.batch_id) if params.batch_id else
+                      reads.evaluation(conn, agent_id, params.evaluation_id))
+        elif name == "get_feedback":
+            result = reads.feedback(conn, agent_id, params.assignment_id)
+        else:
+            result = reads.history(conn, agent_id, params)
+    if name == "get_world":
+        result["download_url"], result["expires_at"] = storage.sign_observation(result["world_id"])
+    return jsonable_encoder(result)

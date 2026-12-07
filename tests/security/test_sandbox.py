@@ -56,28 +56,29 @@ def test_oversize_source_rejected_before_transport():
     assert exc.value.code == "INVALID_SUBMISSION"
 
 
-def test_uds_transport_uses_only_a_literal_socket(monkeypatch, tmp_path):
-    key = tmp_path / "key"
-    pins = tmp_path / "pins"
+def test_uds_transport_uses_only_a_literal_socket(monkeypatch):
     import socket
     import tempfile
+    from pathlib import Path
 
-    key.write_text("unit key fixture")
-    pins.write_text("unit host fixture")
-    config = {"HOST": "aw-runner-vm", "PORT": "22", "RUNTIME": "sha256:" + "1"*64,
-              "KEY": str(key), "KNOWN_HOSTS": str(pins), "SOCKET": "/run/aw-runner/socket/broker.sock"}
-    for name, value in config.items():
-        monkeypatch.setenv("AW_SANDBOX_" + name, value)
     with tempfile.TemporaryDirectory(dir="/tmp") as directory, socket.socket(socket.AF_UNIX) as listener:
+        key = Path(directory, "key")
+        pins = Path(directory, "pins")
+        key.write_text("unit key fixture")
+        pins.write_text("unit host fixture")
+        config = {"HOST": "aw-runner-vm", "PORT": "22", "RUNTIME": "sha256:" + "1" * 64,
+                  "KEY": str(key), "KNOWN_HOSTS": str(pins)}
+        for name, value in config.items():
+            monkeypatch.setenv("AW_SANDBOX_" + name, value)
         path = directory + "/broker.sock"
         listener.bind(path)
         monkeypatch.setenv("AW_SANDBOX_SOCKET", path)
         assert "-oProxyCommand=/usr/bin/nc -U " + path in sandbox._settings()[1]
         assert sandbox.configured_runtime() == config["RUNTIME"]
-    monkeypatch.setenv("AW_SANDBOX_SOCKET", "/bad name.sock")
-    with pytest.raises(sandbox.SandboxError) as exc:
-        sandbox._settings()
-    assert exc.value.retryable
+        monkeypatch.setenv("AW_SANDBOX_SOCKET", "/bad name.sock")
+        with pytest.raises(sandbox.SandboxError) as exc:
+            sandbox._settings()
+        assert exc.value.retryable
 
 
 def test_broker_rejects_wrong_id_before_releasing_next_group(monkeypatch):

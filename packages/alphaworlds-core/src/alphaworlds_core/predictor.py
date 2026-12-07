@@ -5,7 +5,12 @@ import re
 import numpy as np
 import polars as pl
 
-from .scoring_contracts import InvalidSubmission, check_panel, finite_number
+from .scoring_contracts import (
+    InvalidSubmission,
+    ScoringDataError,
+    check_panel,
+    finite_number,
+)
 
 PREDICTOR_VERSION = "numeric-expression-v1"
 MAX_DEPTH = 4
@@ -104,7 +109,7 @@ def predict_expression(expression: dict, observations: pl.DataFrame) -> pl.DataF
         if op == "feature":
             column = frame[node["name"]]
             if not column.dtype.is_numeric() and column.dtype != pl.Null:
-                raise InvalidSubmission("feature must have a numeric dtype")
+                raise ScoringDataError("observable feature must have a numeric dtype")
             column = column.cast(pl.Float64)
             if column.null_count():
                 if "fill" not in node:
@@ -112,7 +117,7 @@ def predict_expression(expression: dict, observations: pl.DataFrame) -> pl.DataF
                 column = column.fill_null(float(node["fill"]))
             values = column.to_numpy()
             if not np.isfinite(values).all():
-                raise InvalidSubmission("feature contains a nonfinite value")
+                raise ScoringDataError("observable feature contains a nonfinite value")
             return values
         if op == "constant":
             return np.full(frame.height, float(node["value"]))

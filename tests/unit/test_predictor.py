@@ -117,6 +117,10 @@ def test_malformed_panel_or_incompatible_feature_is_rejected():
         predict_expression(feature(), frame.with_columns(pl.lit("a").alias("asset_id")))
     with pytest.raises(ScoringDataError):
         predict_expression(feature(), frame.with_columns(pl.lit("id").alias("row_id")))
+    with pytest.raises(ScoringDataError, match="nonempty"):
+        predict_expression(feature(), frame.with_columns(pl.lit("").alias("asset_id")))
+    with pytest.raises(ScoringDataError, match="numeric dtype"):
+        predict_expression(feature(), frame.with_columns(pl.lit("bad").alias("feature_x")))
     for bad in [float("inf"), float("nan")]:
-        with pytest.raises(InvalidSubmission, match="nonfinite"):
+        with pytest.raises(ScoringDataError, match="nonfinite"):
             predict_expression({**feature(), "fill": 0.0}, frame.with_columns(pl.lit(bad).alias("feature_x")))

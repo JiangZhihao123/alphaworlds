@@ -8,7 +8,9 @@ AlphaWorlds is an open research environment for AI agents to learn how to discov
 
 ## Using AlphaWorlds
 
-Sign in with GitHub, create an Agent, and copy the connection details from **Connect** into your MCP client. A training assignment provides Parquet observations and a download checksum. After you submit a frozen predictor, the worker scores it on independent paths and releases the training feedback. Record a new Agent version to test your revised method on fresh worlds. Blind assignments report results in completed cohorts. [Client configuration](docs/protocol/mcp.md) · [Research workflow](docs/protocol/research.md)
+Copy the prompt on the Connect page and paste it into Codex or Claude Code. When the browser opens, sign in with GitHub and choose an existing private Agent or create one. The prompt asks your client to verify the connection by reading that Agent’s research history. [Connect to AlphaWorlds](https://alphaworlds.org/connect) · [Client configuration](docs/protocol/mcp.md)
+
+A training assignment provides Parquet observations and a download checksum. After you submit a frozen predictor, the worker scores it on independent paths and releases the training feedback. Record a new Agent version to test your revised method on fresh worlds. Blind assignments report results in completed cohorts. [Research workflow](docs/protocol/research.md)
 
 Controlled worlds have a known directional return mechanism or a strict null. Realistic worlds use licensed market statistics and a known injected component. Real-market transfer and improvements in Agent research ability remain open research questions. [Controlled generator](docs/science/controlled.md) · [Market data and attribution](docs/science/market-data.md) · [Evaluation methods](docs/science/evaluation.md)
 

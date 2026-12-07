@@ -14,7 +14,6 @@ from .baselines import BASELINE_VERSION, fit_feature_baseline, pearson
 from .calibration import CALIBRATION_VERSION, fit_scale
 from .dsl import DSL_VERSION, MECHANISMS, evaluate_expression, make_expression
 from .realistic_market import (
-    BACKGROUND_JITTER,
     BLOCK_HOURS,
     CREDIT,
     DATES,
@@ -31,13 +30,44 @@ from .realistic_market import (
 from .worlds import GENERATOR_VERSION as FEATURE_GENERATOR_VERSION
 from .worlds import WorldBundle, WorldRejected, build_manifest, generate_features
 
-GENERATOR_VERSION = "realistic-uniswap-v1"
+GENERATOR_VERSION = "realistic-uniswap-v2"
 CALIBRATION_BARS = 8192
 SCOPE = (
     "The oracle measures the imposed next-bar log-return component. "
-    "Additional predictability in the historical background is unknown. "
+    "The simulated market draws centered directional innovations within each historical "
+    "activity and volatility state. Predictability of the source market remains unknown. "
     "An uninjected world has no target injection. Strict null FPR is undefined."
 )
+
+
+def build_realistic_manifest(
+    *, world_id: UUID, mode: str, observations: pl.DataFrame
+) -> dict:
+    """Public schema and credits for a newly generated realistic world."""
+    manifest = build_manifest(
+        world_id=world_id, mode=mode, world_type="realistic", observations=observations
+    )
+    volume = next(
+        column for column in manifest["columns"] if column["name"] == "volume"
+    )
+    volume.update(
+        unit="normalized synthetic volume",
+        description="Aggregate simulated event sizes over the current bar, in units of one "
+        "mean simulated event. Event counts are sampled from historical pool activity.",
+    )
+    manifest["attribution"] = {**CREDIT, "creators": list(CREDIT["creators"])}
+    return manifest
+
+
+def _validate_positive_injection(injection: np.ndarray, background: np.ndarray) -> None:
+    if (
+        not np.isfinite(injection).all()
+        or np.ptp(injection) == 0
+        or np.array_equal(background + injection, background)
+    ):
+        raise WorldRejected(
+            "Positive target has no representable variation in the injected returns"
+        )
 
 
 def _opaque_ids(rng: np.random.Generator, count: int) -> list[str]:
@@ -115,7 +145,7 @@ def generate_realistic(
     test_bars: int = 512,
     n_paths: int = 3,
 ) -> WorldBundle:
-    """Generate one paired world from the unmodified, hash-pinned Zenodo Parquet file."""
+    """Generate one paired world calibrated on the hash-pinned Zenodo Parquet file."""
     if not isinstance(world_id, UUID) or type(seed) is not int or seed < 0:
         raise WorldRejected("A UUID and a nonnegative integer seed are required")
     if any(type(n) is not int for n in (n_assets, n_bars, test_bars, n_paths)):
@@ -173,11 +203,12 @@ def generate_realistic(
     residual = bg.log_return[1:]
     scale = fit_scale(scores, residual, target_ic=target_ic)
     fitted = scale.apply(scores)
-    calibration_ic = (
-        float(np.corrcoef(fitted.ravel(), (fitted + residual).ravel())[0, 1])
-        if target_ic
-        else None
-    )
+    calibration_ic = None
+    if target_ic:
+        _validate_positive_injection(fitted, residual)
+        calibration_ic = pearson(fitted, fitted + residual)
+        if calibration_ic is None or not np.isfinite(calibration_ic):
+            raise WorldRejected("Positive target has no representable calibration IC")
     windows = [record("calibration", dates[0], dates[1], bg)]
 
     frames = []
@@ -185,13 +216,14 @@ def generate_realistic(
         start, end = dates[i + 1 : i + 3]
         bars = n_bars if i == 0 else test_bars
         bg, features, scores, id_rng = draw(sequence, start, end, bars)
-        if i > 0 and target_ic and np.ptp(scores) == 0:
-            raise WorldRejected("Degenerate injection in a positive test path")
+        injection = scale.apply(scores)
+        if i > 0 and target_ic:
+            _validate_positive_injection(injection, bg.log_return[1:])
         frames.append(
             _frame(
                 bg=bg,
                 features=features,
-                oracle=scale.apply(scores),
+                oracle=injection,
                 assets=assets,
                 id_rng=id_rng,
                 role=mode if i == 0 else "private",
@@ -202,10 +234,9 @@ def generate_realistic(
         )
 
     observations, *held_out = frames
-    manifest = build_manifest(
-        world_id=world_id, mode=mode, world_type="realistic", observations=observations
+    manifest = build_realistic_manifest(
+        world_id=world_id, mode=mode, observations=observations
     )
-    manifest["attribution"] = {**CREDIT, "creators": list(CREDIT["creators"])}
     baseline = fit_feature_baseline(observations)
     diagnostics = []
     for path in held_out:
@@ -281,7 +312,15 @@ def generate_realistic(
         "temporal_windows": windows,
         "embargo_utc": ["2023-01-01", "2023-02-01"],
         "block_hours": BLOCK_HOURS,
-        "range_noise_fraction": BACKGROUND_JITTER,
+        "background_model": "Fresh zero-mean joint Gaussian log gaps and bodies using reference "
+        "block second moments and a transaction-count variance clock. Wick occurrence and "
+        "transaction counts are drawn jointly with replacement within the block. "
+        "Positive log wick lengths are exponential with their block conditional mean.",
+        "volume_model": {
+            "source_field": "txCount",
+            "event_count": "empirical hourly pool transaction count resampled within the reference block",
+            "event_size": "independent exponential, mean 1 normalized synthetic volume unit",
+        },
         "n_bars": n_bars,
         "n_assets": n_assets,
         "test_bars": test_bars,

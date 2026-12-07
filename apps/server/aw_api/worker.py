@@ -102,9 +102,8 @@ def _evaluate(job: dict, item: dict, lost: Event) -> bool:
         feedback = training_feedback(mode="training", truth=world.truth, result=result)
     if lost.is_set():
         return False
-    report_ref = storage.store_report(item["evaluation_id"], result)
     return queue.finish_evaluation(job["id"], job["lease_token"], private_result=result,
-                                   training_feedback=feedback, report_ref=report_ref)
+                                   training_feedback=feedback, store_report=True)
 
 
 def run_one(*, job_type: str | None = None) -> bool:

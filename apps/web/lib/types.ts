@@ -119,6 +119,7 @@ export type Cohort = {
   completed_count: number;
   status: string;
   metrics: EvaluationMetrics | null;
+  metrics_unavailable_reason?: "historical_disclosure_policy";
   comparison_key: string | null;
 };
 export type History = Page<Assignment> & { versions: Version[]; batches: Cohort[] };

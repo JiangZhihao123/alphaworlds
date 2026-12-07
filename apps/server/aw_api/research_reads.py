@@ -42,6 +42,9 @@ def _batches(conn, agent_id, batch_ids):
     results = []
     for row in rows:
         item = dict(row)
+        if item["metrics"] == {"unavailable_reason": "historical_disclosure_policy"}:
+            item["metrics"] = None
+            item["metrics_unavailable_reason"] = "historical_disclosure_policy"
         item["comparison_key"] = None
         item["progress"] = row["completed_count"] / row["target_count"]
         if row["status"] == "open":

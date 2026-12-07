@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { Session } from "@/lib/types";
 
 type Field = { name: string; type?: "boolean" | "number" };
@@ -25,6 +25,12 @@ type Props = Action & {
 };
 
 class ActionError extends Error {}
+
+function useFormReady() {
+  const [ready, setReady] = useState(false);
+  useEffect(() => setReady(true), []);
+  return ready;
+}
 
 async function mutate({ path, method = "POST", fields = [], payload = {} }: Action, values: FormData) {
   const sessionResponse = await fetch("/internal/me", { cache: "no-store" });
@@ -73,6 +79,7 @@ async function mutate({ path, method = "POST", fields = [], payload = {} }: Acti
 
 export function ActionForm({ children, label, success, redirectTo, resourcePath, confirm, reset, primary, compact, ...action }: Props) {
   const router = useRouter();
+  const ready = useFormReady();
   const inFlight = useRef(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -108,8 +115,8 @@ export function ActionForm({ children, label, success, redirectTo, resourcePath,
   }
 
   return (
-    <form method="post" className={compact ? "action-form compact" : "action-form"} onSubmit={submit}>
-      <fieldset disabled={pending}>
+    <form method="post" className={compact ? "action-form compact" : "action-form"} aria-busy={!ready || pending} onSubmit={submit}>
+      <fieldset disabled={!ready || pending}>
         {children}
         <button className={primary ? "button primary" : "button"} type="submit">{pending ? "Working…" : label}</button>
       </fieldset>
@@ -121,6 +128,7 @@ export function ActionForm({ children, label, success, redirectTo, resourcePath,
 
 export function MintCredential({ agentId }: { agentId: string }) {
   const router = useRouter();
+  const ready = useFormReady();
   const [token, setToken] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -154,8 +162,8 @@ export function MintCredential({ agentId }: { agentId: string }) {
     <button className="button" onClick={() => setToken("")}>Hide credential</button>
   </div>;
 
-  return <form method="post" onSubmit={submit}>
-    <button className="button primary" disabled={pending}>{pending ? "Generating…" : "Generate credential"}</button>
+  return <form method="post" aria-busy={!ready || pending} onSubmit={submit}>
+    <button className="button primary" disabled={!ready || pending}>{pending ? "Generating…" : "Generate credential"}</button>
     {error && <p className="message error" role="alert">{error}</p>}
   </form>;
 }

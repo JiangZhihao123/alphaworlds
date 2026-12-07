@@ -4,6 +4,7 @@ umask 077
 base=/srv/alphaworlds-staging
 exec 9>"$base/backups/.lock"
 flock -n 9 || { echo 'Another AlphaWorlds backup is active' >&2; exit 1; }
+"/usr/local/libexec/alphaworlds-staging/staging-vault.py" server expire-locked
 db_bytes=$(runuser -u awstagepg -- /usr/lib/postgresql/17/bin/psql -XAtq -v ON_ERROR_STOP=1 -h /run/alphaworlds-staging-pg -p 18443 -d alphaworlds -c 'SELECT pg_database_size(current_database())')
 object_bytes=$(du -sb "$base/objects" | cut -f1)
 free_kb=$(df -Pk "$base" | awk 'NR==2 {print $4}')
@@ -24,5 +25,4 @@ tar --hard-dereference --exclude='tmp????????' -C "$base/objects" -cf - observat
 (cd "$tmp" && sha256sum database.dump.gpg objects.tar.gpg > SHA256SUMS)
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 mv -T "$tmp" "$base/backups/$stamp"
-find "$base/backups" -mindepth 1 -maxdepth 1 -type d -name '20??????T??????Z' -mmin +20160 -exec rm -rf -- {} +
 echo "Encrypted checkpoint $stamp"

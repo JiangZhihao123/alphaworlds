@@ -1,0 +1,100 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    services:
+      postgres:
+        image: postgres:17-bookworm@sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70ec7277d376cdbfc50d7
+        env:
+          POSTGRES_PASSWORD: ephemeral-ci-bootstrap
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 3s
+          --health-timeout 3s --health-retries 20
+    env:
+      DATABASE_URL: postgresql+psycopg://aw_migrate:ci-migrate@127.0.0.1/alphaworlds
+      AW_TEST_DATABASE_URL: postgresql+psycopg://aw_migrate:ci-migrate@127.0.0.1/alphaworlds
+      AW_TEST_APP_DATABASE_URL: postgresql+psycopg://aw_app:ci-app@127.0.0.1/alphaworlds
+      AW_TEST_WORKER_DATABASE_URL: postgresql+psycopg://aw_worker:ci-worker@127.0.0.1/alphaworlds
+      AW_ENV: test
+      AW_STORAGE: filesystem
+      AW_DOWNLOAD_SECRET: ephemeral-ci-observation-signing-key
+      COOKIE_SECRET: ephemeral-ci-cookie-key-never-used-on-staging
+      PUBLIC_BASE_URL: http://127.0.0.1:18440
+      AW_OBSERVATION_DIR: /tmp/aw-ci/observations
+      AW_PREDICTOR_DIR: /tmp/aw-ci/predictors
+      AW_PRIVATE_DIR: /tmp/aw-ci/private
+      PYTHONPATH: apps/server:packages/alphaworlds-core/src
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@61cb8a9741eeb8a550a1b8544337180c0fc8476b # v7.2.0
+        with:
+          version: "0.9.13"
+          enable-cache: false
+      - name: Provision disposable PostgreSQL roles and database
+        env:
+          PGPASSWORD: ephemeral-ci-bootstrap
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -d postgres <<'SQL'
+          CREATE ROLE aw_migrate LOGIN PASSWORD 'ci-migrate';
+          CREATE ROLE aw_app LOGIN PASSWORD 'ci-app';
+          CREATE ROLE aw_worker LOGIN PASSWORD 'ci-worker';
+          CREATE DATABASE alphaworlds OWNER aw_migrate;
+          REVOKE ALL ON DATABASE alphaworlds FROM PUBLIC;
+          GRANT CONNECT ON DATABASE alphaworlds TO aw_app, aw_worker;
+          SQL
+          mkdir -p "$AW_OBSERVATION_DIR" "$AW_PREDICTOR_DIR" "$AW_PRIVATE_DIR"
+      - run: uv sync --python 3.12 --locked
+      - run: uv run --no-sync alembic upgrade head
+      - name: Validate Linux shell and Compose configuration
+        run: |
+          for script in infra/ops/{apply-staging,backup,backup-drill,deploy-from-ci,install-market,install-staging,monitor,prepare-staging,restore-drill}; do bash -n "$script"; done
+          sudo install -d /etc/alphaworlds-staging
+          sudo touch /etc/alphaworlds-staging/{app,worker,migrate}.env
+          AW_RELEASE="$GITHUB_SHA" AW_FILES_UID=10001 AW_FILES_GID=10001 docker compose -f infra/compose/staging.yml --profile ops config --quiet
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+      - name: Typecheck and build standalone Next.js
+        working-directory: apps/web
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: |
+          npm ci --no-audit --no-fund
+          npm run typecheck
+          npm run build
+          cp -R public .next/standalone/public
+          cp -R .next/static .next/standalone/.next/static
+          npx --no-install playwright install --with-deps chromium
+      - name: Browser tests through the same-origin staging gateway
+        env:
+          WEB_BASE_URL: http://127.0.0.1:18440
+        run: |
+          DATABASE_URL="$AW_TEST_APP_DATABASE_URL" uv run --no-sync uvicorn aw_api.main:app --host 127.0.0.1 --port 18441 --no-access-log &
+          api=$!
+          HOSTNAME=127.0.0.1 PORT=18442 INTERNAL_API_URL=http://127.0.0.1:18441 node apps/web/.next/standalone/server.js &
+          web=$!
+          trap 'kill "$api" "$web" 2>/dev/null || true; docker rm -f aw-ci-gateway >/dev/null 2>&1 || true' EXIT
+          docker run --detach --name aw-ci-gateway --network host --read-only --cap-drop ALL --user 10001:10001 \
+            --security-opt no-new-privileges --tmpfs /run/alphaworlds-staging-gateway:mode=1777,size=16m \
+            -v /dev/log:/dev/log -v "$PWD/infra/ops/nginx.conf:/etc/aw.conf:ro" --entrypoint nginx \
+            nginx:stable-alpine@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3 \
+            -e stderr -p /run/alphaworlds-staging-gateway/ -c /etc/aw.conf -g 'daemon off;'
+          for path in /health/ready /; do
+            curl --fail --silent --retry 15 --retry-all-errors --retry-delay 1 "$WEB_BASE_URL$path" -o /dev/null
+          done
+          npm --prefix apps/web run test:e2e
+      - run: uv run --no-sync pytest

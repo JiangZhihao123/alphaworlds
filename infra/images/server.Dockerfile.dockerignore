@@ -1,0 +1,14 @@
+**
+!pyproject.toml
+!uv.lock
+!alembic.ini
+!apps/server/**
+!packages/alphaworlds-core/**
+!infra/migrations/**
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/__pycache__
+**/.venv
+**/.pytest_cache

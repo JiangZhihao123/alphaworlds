@@ -1,0 +1,23 @@
+[Unit]
+Description=AlphaWorlds loopback staging gateway
+After=network.target docker.service
+
+[Service]
+Type=simple
+User=awstagegw
+Group=awstagegw
+RuntimeDirectory=alphaworlds-staging-gateway
+ExecStart=/usr/sbin/nginx -e stderr -p /run/alphaworlds-staging-gateway/ -c /etc/alphaworlds-staging/nginx.conf -g "daemon off;"
+KillSignal=SIGQUIT
+Restart=on-failure
+RestartSec=3
+CPUQuota=20%
+MemoryMax=48M
+TasksMax=6
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

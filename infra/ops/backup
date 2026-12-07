@@ -1,0 +1,28 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+base=/srv/alphaworlds-staging
+exec 9>"$base/backups/.lock"
+flock -n 9 || { echo 'Another AlphaWorlds backup is active' >&2; exit 1; }
+db_bytes=$(runuser -u awstagepg -- /usr/lib/postgresql/17/bin/psql -XAtq -v ON_ERROR_STOP=1 -h /run/alphaworlds-staging-pg -p 18443 -d alphaworlds -c 'SELECT pg_database_size(current_database())')
+object_bytes=$(du -sb "$base/objects" | cut -f1)
+free_kb=$(df -Pk "$base" | awk 'NR==2 {print $4}')
+if (( free_kb*1024 < db_bytes + object_bytes + 32*1024*1024 + 2*1024*1024*1024 )); then
+    echo 'Insufficient headroom for this snapshot plus a 2 GiB host reserve' >&2; exit 1
+fi
+tmp=$(mktemp -d "$base/backups/.pending.XXXXXXXX")
+trap 'rm -rf -- "$tmp"' EXIT
+# Include immutable referenced files after taking the DB snapshot. Object deletion/GC
+# must share this lock if introduced. New unreferenced files can safely be restored.
+export GNUPGHOME=/run/alphaworlds-staging-backup
+encrypt=(gpg --batch --no-options --no-tty --no-auto-key-locate --compress-algo none
+    --recipient-file /etc/alphaworlds-staging/backup-recipient.gpg --encrypt)
+dump=(runuser -u awstagepg -- /usr/lib/postgresql/17/bin/pg_dump
+    -h /run/alphaworlds-staging-pg -p 18443 -d alphaworlds -Fc --lock-wait-timeout=10s)
+"${dump[@]}" | "${encrypt[@]}" > "$tmp/database.dump.gpg"
+tar --hard-dereference --exclude='tmp????????' -C "$base/objects" -cf - observations predictors private recovery market | "${encrypt[@]}" > "$tmp/objects.tar.gpg"
+(cd "$tmp" && sha256sum database.dump.gpg objects.tar.gpg > SHA256SUMS)
+stamp=$(date -u +%Y%m%dT%H%M%SZ)
+mv -T "$tmp" "$base/backups/$stamp"
+find "$base/backups" -mindepth 1 -maxdepth 1 -type d -name '20??????T??????Z' -mmin +20160 -exec rm -rf -- {} +
+echo "Encrypted checkpoint $stamp"

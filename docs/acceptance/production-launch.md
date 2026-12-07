@@ -11,3 +11,5 @@ With all three services up, the host had 2.63 GiB free disk (97% occupied), 1,62
 ## Public origin
 
 At 13:12 UTC registration was pending and the .org authority had returned NXDOMAIN. Certbot's existing renewal timer was active. A challenge-only configuration for the exact hostname passed Nginx syntax validation in a private mount namespace. Live and candidate configurations produced the same eight warnings for unrelated pre-existing duplicate names. The production gateway had no active vhost for this domain. Certificate issuance, renewal, public HTTP responses and the real GitHub callback await the domain handoff.
+
+At 13:15 UTC the warning check from `12e3328d` accepted the exact-host HTTP-01 candidate with all eight inherited warnings. In separate mount-namespace tests it rejected both an extra occurrence of an existing unrelated duplicate name and a duplicate of `alphaworlds.org`. The live Nginx master and worker process IDs matched before and after the tests.

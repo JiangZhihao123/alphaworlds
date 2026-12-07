@@ -92,3 +92,5 @@ ssh us-2 'sudo -n journalctl -t alphaworlds-staging-monitor --since today -o cat
 独立 Debian 13 VM 使用 systemd、Docker Compose 2.26.1、PostgreSQL 17、项目 Nginx、实际 linux/amd64 镜像（arm64 宿主经 Rosetta 执行）。旧版 d9d4f10 在 0004 实库生成一个受控训练世界，测试账号领取后提交表达式，worker 完成评测并保存私有报告。负对照候选用 f3b46a8 服务代码和真实 0005 迁移构建，仅在演练镜像中移除 MCP 路由。独立 socket 实测 schema 已到 0005，迁移登记了既有规则，两项容器健康检查均通过，候选没有宿主端口或 worker；正常 smoke 收到 MCP 404，拒绝候选。恢复后原网关就绪报告 0004，原 worker 运行。使用固定 pg_dump restrict key 比对完整逻辑转储，以及对象目录全部 8 个文件的路径和 SHA-256，逐项一致。随后正常候选提升 0005，历史绑定保持原值。
 
 在同一 VM 的新 worker 镜像中实际生成 1,024 个参考世界，独立审计通过；使用 SHA 专属环境文件生成受控盲测世界并冻结私有证据 `6286393f42e4817a35af182e5d9f454216c7db6d1f048ce9deb5faffc694f411`。再触发普通 MCP 404，恢复后完整库转储、16 个对象及恢复文件、worker 的 SHA 专属参考输入均一致。该证据仅标识演练构建。正式应用仍需在自己的发布构建及节点上验收。
+
+还验证了两侧的中断窗口。发布写入 hold 后、旧 worker 仍在运行时对发布进程施加 SIGKILL，--resume 先关闭原入口和容器，再恢复原库；worker 容器 ID 已更换，完整转储及所有对象一致。候选获准后强制真实网关启动失败，正式 API/Web 被停止、worker 未启动；在已选数据库提交一个新测试用户，修复网关后 --resume 保留该行及冻结证据。竞争发布被锁拒绝。同一旧版本的一个未完成评测 job 与一个闲置 open cohort 并存时检查拒绝发布；剩余同一个闲置 cohort 时检查通过。

@@ -34,7 +34,7 @@ Run `pytest -q tests/integration/test_comparisons.py` after the standalone build
 
 The privacy page describes anonymous traffic measurement, data use, publication controls, account deletion through Settings and the 14-day backup retention period. The terms cover research use, submitted content and community moderation.
 
-The five public entry pages count visible views through a same-origin POST. A recognized UTM source takes precedence over a coarse referrer classification. The browser skips other query parameters, private routes, GPC and DNT. The server's optional day-and-source cookie expires at midnight UTC. Administrators can open **Traffic and first training** from Research operations to compare visits, estimated visitor-days and first completed training evaluations among accounts registered in the selected UTC period.
+The five public entry pages count visible views through a same-origin POST. A recognized UTM source takes precedence over a coarse referrer classification. The browser skips other query parameters, private routes, GPC and DNT. The server's optional day-and-source cookie expires at midnight UTC. Administrators can open **Traffic and first training** from Research operations to compare visits, estimated visitor-days and first completed training evaluations among accounts registered in the selected UTC period. The production operator can read the same figures with the existing API role. [Report command and campaign links](../runbooks/production.md#read-promotion-traffic)
 
 ## Public discovery
 

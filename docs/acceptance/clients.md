@@ -1,6 +1,6 @@
 # Native research client acceptance
 
-Codex CLI 0.174.0 and Claude Code 2.1.336 each completed AC-02 and AC-08 on a local integrated AlphaWorlds instance on 2026-12-07 UTC. Each CLI acted as an external MCP client for every tool call, including the blind feedback denial. A deterministic local Python method analyzed the downloaded observations. Both clients ran without a model turn.
+Codex CLI 0.174.0 and Claude Code 2.1.336 each completed AC-02 and AC-08 on local integration and on us-2 staging on 2026-12-07 UTC. Each CLI acted as an external MCP client for every tool call, including the blind feedback denial. A deterministic local Python method analyzed the downloaded observations. Both clients ran without a model turn.
 
 ## Reproduce
 
@@ -24,6 +24,29 @@ Each client fetches the allocated schema and downloads the assigned Parquet over
 After training evaluation, the client reads the revealed mechanism and actual score. The example method changes its local validation requirement from one subsequent block to two when training feedback reveals a target, or to three otherwise. The client hashes the changed configuration, records its child version, reloads that file and repeats the experiment in a distinct blind world. It checks the history's completed evaluations, version parent and config hash, absence of individual blind metrics and an explicit `TRUTH_UNAVAILABLE` after blind evaluation. One assignment in a blind cohort suffices for these checks. Cohort-level scientific comparison requires more observations.
 
 A successful run writes a final `complete` event in `trace.jsonl`. Earlier events carry UTC timestamps, MCP trace IDs, submission/evaluation IDs, content digests and the actual polling intervals. The directory also contains both local method configurations and frozen submission payloads. These files belong to the test operator. Revoke disposable credentials after the run.
+
+## us-2 staging evidence
+
+On 2026-12-07 UTC the native clients on macOS used the SSH-forwarded Nginx entry point on us-2. The deployed application was `d9d4f10c385ccd8ce03d733efc3f538bf585154e`, Alembic `0004_execution`, PostgreSQL 17.9 and evaluator `alpha-evaluator-v0.1.0`. The external acceptance runner was `977eadab74e4d85c3fab1e48eff4128a73ccfde1`. Each client received a distinct credential issued for a private Agent after real GitHub sign-in. The application used its staging filesystem object store and trusted worker. Normal generation produced one READY training world and 20 READY blind worlds in 21 successful jobs.
+
+Both native clients selected the same signed factor on the same 8,000-row training observations (2,507,497 bytes, SHA-256 `6d9950e99158fc5a1bda8a2eecace1c799061012043ef17c9366f97ca0a24916`). Both submitted `found`. The revealed training family was conditional, and Pearson recovery was 0.657847 over three hidden paths. This is one training example with an uncalibrated evaluator. Both local method files then changed to two validation blocks; the recorded child configuration SHA-256 was `f34caeb3881b68ae25b54cdcb7f54d97d5b7286eafdaa5cf4eb5c0b66c49f7c7`. Each client reloaded that method on a distinct 8,000-row blind world, submitted a frozen expression with `insufficient_evidence`, received completion without individual metrics and received `TRUTH_UNAVAILABLE` when requesting feedback. Each Agent used one of its 20 blind cohort members. The four local frozen predictor digests matched a separate readback of the staging submission rows.
+
+| Recorded checkpoint | Codex CLI 0.174.0 | Claude Code 2.1.336 |
+| --- | --- | --- |
+| UTC start → completion | `11:08:33 → 11:09:02` | `11:08:33 → 11:09:06` |
+| Native MCP calls | `13` | `14` |
+| Training evaluation | `77e91c4c-d2d5-41e6-8e49-8ae98fc227ff` | `ef9c9115-3b62-4166-aa08-b7c768c18ce5` |
+| Training feedback trace | `3a4b2761-dba4-496e-9804-3a1c0513337a` | `74d4c5a4-fbb2-4941-ab20-3ceaca113525` |
+| Parent version | `cd2e7873-3562-4ef5-89e9-232235bcaf07` | `008db6da-01d2-4914-8b6d-ab681d7ca320` |
+| Child version | `65c7850e-3df1-47d3-88c4-d29811806b1c` | `b36e8f0f-179c-47a6-b8ef-2a3d24586f01` |
+| Blind observation bytes | `2446232` | `2446877` |
+| Blind observation SHA-256 | `2773dece42caafedbab5c3f4351921f86a812bbe7f3d650efd8ddf4493b480a4` | `e8d227af61b48b3e7f5b268b063aa256cc11a755422be6e3c131be4818fdfdf6` |
+| Blind evaluation | `4baf62d6-ab2b-4a04-bdc3-52581fe2bac0` | `763da297-39c4-43c0-9440-14de44946485` |
+| Blind denial trace | `766fe714-ff0d-4100-8366-cd783dbf5320` | `c56f543c-50d8-4466-8c2d-93d580d31274` |
+| Final history trace | `13cc86f6-7115-4d31-9c7d-a936843a2255` | `c9f946c6-2dec-4282-bf0f-dfb19290f6b7` |
+| Full trace file SHA-256 | `f3e1c8789d54b61832bb48d574f260520bc4beec760ff83ea1e2e93b15061f08` | `c1de4c62e990ea025f62e9bc2136fb8db38ddc5fe82771d980b222d471d25564` |
+
+The local evidence archive contains the two complete per-call traces, both initial and evolved method files and all four frozen submissions. Each pending evaluation advised a 10-second poll interval. The Codex blind evaluation had already completed at its first poll. The API log for 11:08:30–11:09:10 UTC contained exactly 27 tool events. Scanning that log and both client evidence directories found zero token or signed-query patterns.
 
 ## Local evidence
 

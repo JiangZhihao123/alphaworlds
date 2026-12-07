@@ -10,10 +10,11 @@ from fastapi.testclient import TestClient
 from sqlalchemy.exc import ProgrammingError
 
 from alphaworlds_core.scoring import EVALUATOR_VERSION
+from aw_api import comparisons, research, worker
 from aw_api.db import get_engine
 from aw_api.main import create_app
 from aw_api.research_sql import jsonb, query
-from test_research import ORIGIN, ROOT, browser, db, db_role, make_agent, publish, research_db
+from test_research import ORIGIN, ROOT, browser, db, db_role, make_agent, publish, research_db, submit, world
 
 
 def test_old_completed_and_late_reports_leave_only_a_private_original(db):
@@ -76,3 +77,33 @@ def test_old_completed_and_late_reports_leave_only_a_private_original(db):
             assert projection["metrics"] is None
             assert projection["metrics_unavailable_reason"] == "historical_disclosure_policy"
             assert "old-aggregate-579" not in response.text
+
+
+def test_last_evaluation_of_uncertified_matched_draw_is_archived(db):
+    agent, _, _ = make_agent(db)
+    with db.begin() as conn:
+        query(conn, "UPDATE research_controls SET cohort_size=20")
+    with db_role("aw_worker"):
+        draw = comparisons.prepare_draw("controlled", n_bars=128, test_bars=48)
+    predictor = {"kind": "expression", "expression": {"op": "feature", "name": "feature_00"}}
+    for slot in range(20):
+        with db_role("aw_app"):
+            assignment = world(agent, "blind")
+            submit(agent, assignment, decision="found", predictor=predictor)
+        if slot == 19:
+            # Recover the fully assigned draw before the last score has been committed.
+            batch = assignment["batch_id"]
+            with db.begin() as conn:
+                query(conn, "UPDATE evaluation_batches SET release_certified=false WHERE id=:id", id=batch)
+        with db_role("aw_worker"):
+            assert worker.run_one(job_type="evaluate")
+    with db_role("aw_app"):
+        result = research.call_tool(agent, "get_evaluation", {"batch_id": batch})
+        assert result["status"] == "completed"
+        assert result["metrics"] is result["comparison_key"] is None
+        assert result["metrics_unavailable_reason"] == "historical_disclosure_policy"
+    with db.connect() as conn:
+        original = query(conn, "SELECT original_metrics FROM private.archived_blind_metrics WHERE batch_id=:id",
+                         id=batch).scalar_one()
+        assert original["n_worlds"] == 20
+        assert comparisons.comparison_key(conn, batch, draw, original, "controlled") is not None

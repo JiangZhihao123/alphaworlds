@@ -225,7 +225,7 @@ def _seal_batch(conn, batch_id, agent):
     from .comparisons import comparison_key
 
     b = query(conn, """
-        SELECT target_count,world_type,evaluator_version,comparison_draw_id FROM evaluation_batches
+        SELECT target_count,world_type,evaluator_version,comparison_draw_id,release_certified FROM evaluation_batches
         WHERE id=:batch AND status='open' FOR UPDATE
     """, batch=batch_id).mappings().one()
     completed = query(conn, """
@@ -245,7 +245,9 @@ def _seal_batch(conn, batch_id, agent):
     if (metrics["n_worlds"] != completed or metrics["by_world_type"][b["world_type"]]["n_worlds"] != completed
             or metrics["evaluator_version"] != b["evaluator_version"]):
         raise ValueError("The aggregate does not match its frozen cohort.")
-    key = comparison_key(conn, batch_id, b["comparison_draw_id"], metrics, b["world_type"])
+    key = None
+    if b["release_certified"]:
+        key = comparison_key(conn, batch_id, b["comparison_draw_id"], metrics, b["world_type"])
     query(conn, """
         UPDATE evaluation_batches SET metrics=:metrics,comparison_key=:key,status='completed',completed_at=clock_timestamp()
         WHERE id=:batch

@@ -57,7 +57,7 @@ def research_db(tmp_path_factory):
         get_engine.cache_clear()
         try:
             config = Config(str(ROOT / "alembic.ini"))
-            command.upgrade(config, "0004_execution")
+            command.upgrade(config, "head")
             yield get_engine()
         finally:
             get_engine().dispose()
@@ -352,6 +352,14 @@ def test_finite_infrastructure_retries_invalid_revision_and_admin_controls(db):
     publish(db, "training")
     item = world(agent)
     r1 = submit(agent, item)
+    # A healthy runner at capacity may defer the same evaluation longer than its failure budget.
+    for _ in range(5):
+        pending = queue.claim_job()
+        assert pending["attempts"] == 1
+        assert queue.defer_busy_runner(pending["id"], pending["lease_token"])
+        assert not queue.defer_busy_runner(pending["id"], pending["lease_token"])
+        with db.begin() as conn:
+            query(conn, "UPDATE jobs SET next_run_at=clock_timestamp() WHERE id=:id", id=pending["id"])
     for attempt in range(1, 5):
         job = queue.claim_job()
         assert job["attempts"] == attempt and str(job["target_id"]) == r1["evaluation_id"]

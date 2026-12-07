@@ -132,6 +132,10 @@ def run_one(*, job_type: str | None = None) -> bool:
             event("finished" if finished else "lease_lost", job)
         except Exception as exc:
             if isinstance(exc, SandboxError):
+                if exc.code == "RUNNER_BUSY":
+                    event("runner_busy", job)
+                    queue.defer_busy_runner(job["id"], token)
+                    return True
                 code, retryable = exc.code, exc.retryable
             elif isinstance(exc, InvalidSubmission):
                 code, retryable = "INVALID_SUBMISSION", False

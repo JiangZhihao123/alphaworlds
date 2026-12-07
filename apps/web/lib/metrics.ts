@@ -12,6 +12,7 @@ const metricNames = {
   injected_recovery_spearman: "Injected signal recovery (Spearman)",
   return_ic: "Independent-path return IC",
   paired_background_ic: "Paired background IC",
+  injected_claim_rate: "Claim rate on injected backgrounds",
   uninjected_claim_rate: "Claim rate on uninjected backgrounds",
   brier_score: "Confidence Brier score",
   net_log_return: "Simulated net log return",

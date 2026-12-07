@@ -310,6 +310,21 @@ def fail_job(job_id: UUID, lease_token: UUID, *, code: str, retryable: bool) -> 
         return True
 
 
+def defer_busy_runner(job_id: UUID, lease_token: UUID) -> bool:
+    """A healthy saturated execution node returns the claim without consuming a failure attempt."""
+    with get_engine().begin() as conn:
+        job = _leased(conn, job_id, lease_token, "evaluate")
+        if job is None:
+            return False
+        query(conn, """
+            UPDATE jobs SET status='retry_wait',attempts=attempts-1,lease_token=NULL,lease_until=NULL,
+                last_error=NULL,next_run_at=clock_timestamp()+interval '10 seconds',updated_at=clock_timestamp()
+            WHERE id=:job
+        """, job=job_id)
+        _evaluation_state(conn, job["target_id"], "queued", "submitted")
+        return True
+
+
 def retry_job(conn, job_id):
     job = query(conn, """
         SELECT id,type,target_id,status,last_error FROM jobs WHERE id=:id FOR UPDATE

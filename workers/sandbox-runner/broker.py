@@ -10,6 +10,7 @@ import re
 import signal
 import subprocess
 import sys
+import time
 import uuid
 from pathlib import Path
 
@@ -18,7 +19,7 @@ RUN = Path("/run/aw-evaluator")
 UNIT = "aw-python-job.service"
 PROPERTIES = [
     "CPUQuota=100%", "MemoryMax=1G", "MemorySwapMax=0", "TasksMax=128",
-    "RuntimeMaxSec=120s", "TimeoutStopSec=2s", "KillMode=control-group", "OOMPolicy=kill",
+    "TimeoutStopSec=2s", "KillMode=control-group", "KillSignal=SIGKILL", "OOMPolicy=kill",
     "PrivateNetwork=yes", "IPAddressDeny=any", "LimitCORE=0", "UMask=0077",
 ]
 MARKET = {"open", "high", "low", "close", "volume", "funding_rate", "open_interest"}
@@ -161,7 +162,7 @@ def unit_status(proc):
     return 75
 
 
-def execute(digest):
+def execute(deadline):
     job = "aw-" + uuid.uuid4().hex
     runsc = [str(BASE / "bin/runsc"), "--root=" + str(RUN / "state"),
              "--platform=systrap", "--network=none", "--ignore-cgroups=true"]
@@ -171,7 +172,10 @@ def execute(digest):
     service.extend(["--property", "ExecStopPost=-" + " ".join(runsc + ["delete", "--force", job])])
     reset = ["/usr/bin/systemctl", "reset-failed", UNIT]
     subprocess.run(reset, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    write(sys.stdout.buffer, {"protocol": 2, "runtime": digest})
+    wall_ms = int((deadline - time.monotonic()) * 1000)
+    if wall_ms <= 0:
+        raise Reject(72)
+    service.extend(["--property", f"RuntimeMaxSec={wall_ms}ms"])
     with subprocess.Popen(service + runsc + ["run", "--bundle=" + str(BASE / "bundle"), job],
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as child:
         try:
@@ -193,6 +197,9 @@ def execute(digest):
             if child.poll() is None:
                 subprocess.run(["/usr/bin/systemctl", "stop", UNIT], stdout=subprocess.DEVNULL,
                                stderr=subprocess.DEVNULL, timeout=10)
+            # A cgroup OOM can also kill ExecStopPost. Verify teardown from the broker.
+            subprocess.run(runsc + ["delete", "--force", job], check=True, timeout=10,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             subprocess.run(reset, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
@@ -202,17 +209,36 @@ def run():
         return 75
     if sys.argv[1:] != ["--qualify"] and (BASE / "qualified").read_text().strip() != digest:
         return 75
+    # This instant is earlier than the caller's remaining-budget measurement.
+    # Anchor here so network transit can only shorten the VM's allowance.
+    anchor = time.monotonic()
+    write(sys.stdout.buffer, {"protocol": 3, "runtime": digest})
     signal.alarm(10)
-    expected = sys.stdin.buffer.readline(80)
+    request = read(sys.stdin.buffer, 512)
     signal.alarm(0)
-    if expected != (digest + "\n").encode("ascii"):
+    if not isinstance(request, dict) or set(request) != {"runtime", "wall_ms"} or request["runtime"] != digest:
         return 75
+    ms = request["wall_ms"]
+    if type(ms) is not int or not 0 <= ms <= 120_000:
+        return 75
+    deadline = anchor + ms / 1000
     RUN.mkdir(mode=0o700, exist_ok=True)
     with (RUN / "job.lock").open("w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        # The outer watchdog also bounds a caller that stops writing to this broker.
-        signal.alarm(130)
-        return execute(digest)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return 73
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return 72
+        def expired(_signal, _frame):
+            raise Reject(72)
+        signal.signal(signal.SIGALRM, expired)
+        signal.setitimer(signal.ITIMER_REAL, remaining)
+        try:
+            return execute(deadline)
+        finally:
+            signal.setitimer(signal.ITIMER_REAL, 0)
 
 
 if __name__ == "__main__":

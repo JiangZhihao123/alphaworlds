@@ -2,6 +2,34 @@
 
 Codex CLI 0.174.0 and Claude Code 2.1.336 each completed AC-02 and AC-08 on local integration and on us-2 staging on 2026-12-07 UTC. Each CLI acted as an external MCP client for every tool call, including the blind feedback denial. A deterministic local Python method analyzed the downloaded observations. Both clients ran without a model turn.
 
+## Browser-approved onboarding
+
+On `/connect`, copy the connection prompt into Codex or Claude Code. It gives the client the MCP endpoint, asks it to open the browser for approval, and names `get_research_history` as the connection check. Review the Agent and permissions on the AlphaWorlds consent page. After the browser returns to the client, start a new client session in the same project and read history. The public endpoint is `https://alphaworlds.org/mcp`.
+
+For a local reproduction, use a disposable database with an existing private Agent for each pre-provisioned test user. Give each CLI a separate profile and project. `CODEX_HOME` isolates Codex, and `mcp_oauth_credentials_store = "file"` confines its test credentials to that profile. On macOS, keep the OS home for standard Claude Code and point `CLAUDE_CONFIG_DIR` at a fresh directory so the client uses its own test credential entry. Use separate Chrome profiles for the fixture users.
+
+1. With `mcp get alphaworlds`, check whether the ordinary CLI already has the intended URL at the desired scope. Reuse an exact match. For a missing entry, use `codex mcp add alphaworlds --url "$MCP_URL"` or `claude mcp add --transport http --scope local alphaworlds "$MCP_URL"`. In separate configuration tests, repeating Codex's add left one user entry and returned success. Repeating Claude's add reported an existing entry and left one. Claude `local` and `project` were visible only in the original project. Its `user` scope was visible in a second project.
+2. Run the host CLI's `mcp login alphaworlds` if approval is still pending. With `--no-browser`, both native CLIs also start their own listener. The browser operator can open the first-party approval page privately and let Chrome return directly to the waiting process. The user does not need to copy a callback. On this Mac the default Codex sandbox could start the CLI, but denied binding a loopback socket. The same bind succeeded outside it.
+3. On a loopback site, choose a different hostname for the native callback. For a site on `127.0.0.1`, the staging-only Codex profile set the top-level `mcp_oauth_callback_url` to use `localhost` and set `mcp_oauth_callback_port` to the same available port. Claude defaults to `localhost` and exposes `--callback-port` for a fixed port. With the public HTTPS site, keep both native defaults. [Codex configuration reference](https://developers.openai.com/codex/config-reference) · [Claude Code MCP configuration](https://code.claude.com/docs/en/mcp)
+4. Check history in a fresh native process. Then revoke the grant in AlphaWorlds, repeat the history read in the already-open client, and run the client's `mcp logout alphaworlds` in the same profile. Keep only sanitized outcomes and traces.
+
+### Local receipt, 2026-12-07 UTC
+
+The signed-out Connect page at `afa7e45` rendered one prompt containing the fixture MCP URL and a visible **Copy prompt** button. The API matched `8a45d3e` on schema `0008_mcp_oauth`. Each standard native login used dynamic client registration, `S256` PKCE and the fixture MCP resource. The registered and requested redirects matched. Both real Chrome sessions showed read and write access for the selected existing Agent, sent a same-origin consent POST, and followed HTTP 303 to the client-owned listener, which returned HTTP 200. State and issuer matched. Each CLI exited successfully and exchanged its code for access and refresh credentials.
+
+| Observed on the local fixture | Codex CLI 0.174.0 | Claude Code 2.1.336 |
+| --- | --- | --- |
+| Native default callback hostname | `127.0.0.1` | `localhost` |
+| Callback hostname in the isolated-host run | `localhost` | `localhost` |
+| Login started (UTC) | 14:44:34 | 14:44:05 |
+| New process | Seven tools, history succeeded | Seven tools, history succeeded |
+| New-process history trace | `36e450ee-404f-48f3-909b-6037b8c87f75` | `ac7979c5-8707-4c01-9bb5-f89f7d47c73c` |
+| Session already open before approval | Zero tools until MCP config reload, then seven and a successful history read | Still `needs-auth` when rechecked |
+| Browser revocation (UTC) | 14:45:32, HTTP 204 | 14:44:54, HTTP 204 |
+| After revocation and native logout | Open connection denied history, next process `notLoggedIn` | Open connection denied history, next process `needs-auth` |
+
+The requested and issued scopes were `research:read` and `research:write`. The API tool log contained only `get_research_history`. Each Agent's persisted history contained its one initial version, zero assignments and zero batches. Database readback showed zero worlds, submissions, active grants and manually issued bearers. The local browser used fixture identities. The prompt rendering and model-free native controls were tested separately. A conversational model's interpretation of the pasted text and a real GitHub sign-in are outside this local receipt.
+
 ## Reproduce
 
 Use a dedicated private test Agent per client and a running evaluation worker. One ready Controlled training world can serve both fresh Agents. For the default run, provision a complete, disjoint Controlled blind cohort for each client. On schemas `0006_comparisons` and `0007_blind_archives`, opening a cohort reserves every member globally, even when the client studies only one. A full rerun needs another unseen training world for that Agent and another complete blind cohort. See the [staging runbook](../runbooks/ops.md) and [Agent credential guide](../protocol/mcp.md).

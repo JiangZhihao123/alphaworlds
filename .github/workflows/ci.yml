@@ -26,6 +26,9 @@ jobs:
       AW_TEST_DATABASE_URL: postgresql+psycopg://aw_migrate:ci-migrate@127.0.0.1/alphaworlds
       AW_TEST_APP_DATABASE_URL: postgresql+psycopg://aw_app:ci-app@127.0.0.1/alphaworlds
       AW_TEST_WORKER_DATABASE_URL: postgresql+psycopg://aw_worker:ci-worker@127.0.0.1/alphaworlds
+      AW_IDENTITY_TEST_DATABASE_URL: postgresql+psycopg://aw_migrate:ci-migrate@127.0.0.1/alphaworlds
+      MCP_TEST_DATABASE_URL: postgresql+psycopg://aw_migrate:ci-migrate@127.0.0.1/alphaworlds
+      AW_RESEARCH_TEST_DATABASE_URL: postgresql+psycopg://aw_ci_research:ci-research@127.0.0.1/postgres
       AW_ENV: test
       AW_STORAGE: filesystem
       AW_DOWNLOAD_SECRET: ephemeral-ci-observation-signing-key
@@ -34,6 +37,8 @@ jobs:
       AW_OBSERVATION_DIR: /tmp/aw-ci/observations
       AW_PREDICTOR_DIR: /tmp/aw-ci/predictors
       AW_PRIVATE_DIR: /tmp/aw-ci/private
+      AW_MARKET_SOURCE: /tmp/aw-ci/market/pool_hourly_data.parquet
+      ALPHAWORLDS_MARKET_SOURCE: /tmp/aw-ci/market/pool_hourly_data.parquet
       PYTHONPATH: apps/server:packages/alphaworlds-core/src
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -51,6 +56,7 @@ jobs:
           CREATE ROLE aw_migrate LOGIN PASSWORD 'ci-migrate';
           CREATE ROLE aw_app LOGIN PASSWORD 'ci-app';
           CREATE ROLE aw_worker LOGIN PASSWORD 'ci-worker';
+          CREATE ROLE aw_ci_research LOGIN CREATEDB PASSWORD 'ci-research';
           CREATE DATABASE alphaworlds OWNER aw_migrate;
           REVOKE ALL ON DATABASE alphaworlds FROM PUBLIC;
           GRANT CONNECT ON DATABASE alphaworlds TO aw_app, aw_worker;
@@ -58,6 +64,21 @@ jobs:
           mkdir -p "$AW_OBSERVATION_DIR" "$AW_PREDICTOR_DIR" "$AW_PRIVATE_DIR"
       - run: uv sync --python 3.12 --locked
       - run: uv run --no-sync alembic upgrade head
+      - name: Verify the licensed market archive and publish real CI worlds
+        env:
+          DATABASE_URL: postgresql+psycopg://aw_worker:ci-worker@127.0.0.1/alphaworlds
+          PGPASSWORD: ci-app
+        run: |
+          uv run --no-sync python scripts/import_market_data.py --directory "$(dirname "$AW_MARKET_SOURCE")"
+          seed_world() {
+            uv run --no-sync python -m aw_api.generate --world-type "$1" --mode "$2"
+            uv run --no-sync python -m aw_api.worker --once --type generate
+          }
+          seed_world controlled training
+          seed_world realistic blind
+          ready=$(psql -XAt -v ON_ERROR_STOP=1 -h 127.0.0.1 -U aw_app -d alphaworlds -c \
+            "SELECT world_type || '/' || mode FROM worlds WHERE status='ready' ORDER BY world_type,mode")
+          test "$ready" = "$(printf '%s\n' controlled/training realistic/blind)"
       - name: Validate Linux shell and Compose configuration
         run: |
           for script in infra/ops/{apply-staging,backup,backup-drill,deploy-from-ci,install-market,install-staging,monitor,prepare-staging,restore-drill}; do bash -n "$script"; done
@@ -82,6 +103,7 @@ jobs:
       - name: Browser tests through the same-origin staging gateway
         env:
           WEB_BASE_URL: http://127.0.0.1:18440
+          WEB_EXPECT_WORLD: "1"
         run: |
           DATABASE_URL="$AW_TEST_APP_DATABASE_URL" uv run --no-sync uvicorn aw_api.main:app --host 127.0.0.1 --port 18441 --no-access-log &
           api=$!
@@ -97,4 +119,21 @@ jobs:
             curl --fail --silent --retry 15 --retry-all-errors --retry-delay 1 "$WEB_BASE_URL$path" -o /dev/null
           done
           npm --prefix apps/web run test:e2e
-      - run: uv run --no-sync pytest
+      - name: Run the full suite and require database and licensed-data cases to execute
+        run: |
+          uv run --no-sync pytest -ra --junitxml="$RUNNER_TEMP/pytest.xml"
+          python3 - "$RUNNER_TEMP/pytest.xml" <<'PY'
+          import sys
+          from xml.etree import ElementTree
+          required = {"test_identity", "test_mcp", "test_research", "test_realistic"}
+          cases = ElementTree.parse(sys.argv[1]).iter("testcase")
+          seen = set()
+          for case in cases:
+              module = case.get("classname", "").split(".")[-1]
+              if module in required:
+                  seen.add(module)
+                  if case.find("skipped") is not None:
+                      raise SystemExit(f"Required test skipped: {module}.{case.get('name')}")
+          if missing := required - seen:
+              raise SystemExit(f"Missing required suites: {sorted(missing)}")
+          PY

@@ -14,6 +14,12 @@ def query(conn: Connection, statement: str, **params):
     return conn.execute(text(statement), params)
 
 
+def lock_predictor(conn: Connection, checksum: str) -> None:
+    # Upload and deletion serialize on the content address, including across different accounts.
+    # The first 64 bits preserve the order of sorted digests when locking multiple predictors.
+    query(conn, "SELECT pg_advisory_xact_lock(:key)", key=int(checksum[:16], 16) - 2**63)
+
+
 def jsonb(value):
     return Jsonb(value, dumps=canonical_json)
 
@@ -53,7 +59,11 @@ def owned_agent(conn: Connection, agent_id: UUID, *, owner_id: UUID | None = Non
         WHERE a.id=:agent_id AND u.status='active' {where}
         {"FOR NO KEY UPDATE OF a" if lock else ""}
     """, agent_id=agent_id, owner_id=owner_id).mappings().first()
-    if row is None:
+    # A mutating call can wait for deactivation's agent lock. Read the owner's current status
+    # in a new statement after acquiring it, even if the join originally saw an active owner.
+    if row is None or (lock and not query(conn, """
+        SELECT 1 FROM users WHERE id=:id AND status='active'
+    """, id=row["owner_id"]).scalar()):
         raise ServiceError("NOT_FOUND", "Agent was not found.")
     return row
 

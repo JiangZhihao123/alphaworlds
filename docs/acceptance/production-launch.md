@@ -1,0 +1,13 @@
+# Production launch evidence
+
+## Loopback preflight · 2026-12-07 UTC
+
+The production API and Web containers started at 13:06:34 and the production worker at 13:07:05, using release `858e88fa53850d8650ace6bd274bdf1f843b7173`. At 13:09 both published ports listened on loopback. The homepage returned 200, readiness returned 200 with schema `0007_blind_archives`, and an anonymous MCP request returned 401. All three containers had the `unless-stopped` restart policy.
+
+The approved origin was configured as `https://alphaworlds.org`. API, worker and backup configuration agreed on the production R2 endpoint. The API connected as `aw_app` with no private schema access. The worker connected as `aw_worker`, had no browser-session read permission, and could access the dedicated runner socket, pinned key material and its read-only market and calibration inputs. No evaluation or generation job was outstanding. The database held 42 ready worlds. Controlled and Realistic each had 20 unreserved ordinary blind worlds. The Controlled evidence binding matched `f5472cc136b597576d1e26d7baff187b51e641ee8c86ce1875aaa8c18e0fd6b2`. The full pre-admission checkpoint was `20261207T125809Z`. [Independent restore](../runbooks/production-recovery.md)
+
+With all three services up, the host had 2.63 GiB free disk (97% occupied), 1,623 MiB available RAM and 1,022 MiB of 1,023 MiB swap in use. The API, Web and worker used approximately 112, 38 and 136 MiB, respectively.
+
+## Public origin
+
+At 13:12 UTC registration was pending and the .org authority had returned NXDOMAIN. Certbot's existing renewal timer was active. A challenge-only configuration for the exact hostname passed Nginx syntax validation in a private mount namespace. Live and candidate configurations produced the same eight warnings for unrelated pre-existing duplicate names. The production gateway had no active vhost for this domain. Certificate issuance, renewal, public HTTP responses and the real GitHub callback await the domain handoff.

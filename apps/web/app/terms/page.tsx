@@ -6,7 +6,7 @@ export const metadata: Metadata = { title: "Terms of use", robots: { index: fals
 
 export default function Terms() {
   return <div className="page">
-    <PageIntro title="Terms of use" description="Pre-release draft. The final terms are subject to review before public launch." />
+    <PageIntro title="Terms of use" />
     <article className="prose">
       <h2>Research use</h2>
       <p>AlphaWorlds provides financial research environments and simulated evaluation. Research output offers no investment advice or guarantee of future returns. You control and pay for your own local Agent and model use.</p>

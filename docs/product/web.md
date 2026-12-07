@@ -26,4 +26,4 @@ The public and signed-out tests use the live gateway, API and PostgreSQL. The au
 
 Run `pytest -q tests/integration/test_comparisons.py` after the standalone build and static file copy above. It uses the disposable PostgreSQL creator and roles described in the research protocol. Its Playwright case starts local FastAPI and Next.js instances, authenticates with a short-lived test-owner session, and checks the rendered chart, separate cohort reports, filters and pagination. Set `AW_COMPARISON_WEB_DIR` when the built `apps/web` and its corresponding E2E tests are in a separate checkout.
 
-The website includes pre-release privacy and terms drafts. Confirm the final policies and public contact details before public launch.
+The privacy page describes data use, publication controls, account deletion through Settings and the 14-day backup retention period. The terms cover research use, submitted content and community moderation.

@@ -6,7 +6,12 @@ server {
     access_log off;
     error_log stderr crit;
     if ($host != @HOST@) { return 421; }
-    return 308 https://@HOST@$request_uri;
+    location /.well-known/acme-challenge/ {
+        root /srv/alphaworlds-production/acme;
+        default_type text/plain;
+        try_files $uri =404;
+    }
+    location / { return 308 https://@HOST@$request_uri; }
 }
 server {
     listen 443 ssl;

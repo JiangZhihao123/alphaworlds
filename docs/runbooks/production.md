@@ -15,6 +15,8 @@ The production Compose project is `alphaworlds-production`. Use a hostname contr
 
 Once the project controls the exact hostname, generate a fresh challenge with `openssl rand -hex 16`. The authorized DNS operator publishes `_alphaworlds-deploy.<approved-host> TXT "alphaworlds=<challenge>"` and direct A/AAAA records for the project's origin addresses. The challenge proves current DNS write control. Check ownership of any existing project vhost and obtain the hostname's certificate at `/etc/letsencrypt/live/<approved-host>/{fullchain.pem,privkey.pem}`.
 
+Use `/srv/alphaworlds-production/acme` as the Certbot webroot for this hostname. The initial HTTP-only vhost and the final production vhost must both serve `/.well-known/acme-challenge/` from that directory. Verify a public challenge file over plain HTTP before issuance, then remove it. After switching to the final vhost, run `certbot renew --cert-name "$AW_PROD_HOST" --dry-run` and verify the deploy hook reloads Nginx after a successful renewal.
+
 On the server, using the reviewed checkout, run the following with the actual hostname, challenge and **all** approved IP addresses. It only emits the candidate config to standard output.
 
 ```sh

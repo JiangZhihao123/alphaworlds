@@ -9,11 +9,13 @@ export default function config(phase: string): NextConfig {
     poweredByHeader: false,
     experimental: { cpus: 2 },
     async rewrites() {
-      return apiOrigin ? [
-        { source: "/internal/:path*", destination: `${apiOrigin}/internal/:path*` },
-        { source: "/mcp", destination: `${apiOrigin}/mcp` },
-        { source: "/downloads/:path*", destination: `${apiOrigin}/downloads/:path*` },
-      ] : [];
+      if (!apiOrigin) return [];
+      return [
+        "/internal/:path*", "/downloads/:path*", "/mcp",
+        "/.well-known/oauth-protected-resource/mcp", "/.well-known/oauth-protected-resource",
+        "/.well-known/oauth-authorization-server",
+        "/authorize", "/token", "/register", "/revoke", "/oauth/consent",
+      ].map(source => ({ source, destination: `${apiOrigin}${source}` }));
     },
     async headers() {
       const csp = [

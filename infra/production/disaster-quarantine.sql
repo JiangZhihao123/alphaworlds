@@ -2,6 +2,19 @@
 BEGIN;
 DELETE FROM web_sessions;
 UPDATE agent_credentials SET revoked_at=clock_timestamp() WHERE revoked_at IS NULL;
+-- A 0007 checkpoint predates native OAuth. A restored 0008 schema must contain its grant and consent tables.
+DO $$ BEGIN
+ IF EXISTS (SELECT FROM alembic_version WHERE version_num='0008_mcp_oauth')
+ OR to_regclass('public.mcp_oauth_requests') IS NOT NULL
+ OR to_regclass('public.mcp_oauth_grants') IS NOT NULL
+ OR to_regclass('public.mcp_oauth_spent_refresh') IS NOT NULL THEN
+   DELETE FROM public.mcp_oauth_grants;
+   DELETE FROM public.mcp_oauth_requests;
+   IF EXISTS (SELECT FROM public.mcp_oauth_grants) OR EXISTS (SELECT FROM public.mcp_oauth_requests)
+   OR EXISTS (SELECT FROM public.mcp_oauth_spent_refresh)
+   THEN RAISE EXCEPTION 'Restored MCP authorization is still active'; END IF;
+ END IF;
+END $$;
 UPDATE evaluation_batches SET release_certified=false, comparison_key=NULL WHERE status='open';
 -- Existing open cohorts pick their next enrolled member by status; blind_reserved fences only new draws.
 UPDATE worlds w SET status='retired'

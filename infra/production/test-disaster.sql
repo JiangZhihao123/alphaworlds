@@ -14,6 +14,21 @@ INSERT INTO agent_versions(id,agent_id,change_summary) VALUES(:'version',:'agent
 INSERT INTO agent_credentials(agent_id,token_digest) VALUES(:'agent',sha256('fixture-agent'::bytea));
 INSERT INTO web_sessions(user_id,token_digest,expires_at)
 VALUES(:'owner',sha256('fixture-browser'::bytea),now()+interval '1 day');
+SELECT to_regclass('public.mcp_oauth_clients') IS NOT NULL AS native_oauth \gset
+\if :native_oauth
+INSERT INTO mcp_oauth_clients(id,issuer,metadata)
+VALUES(gen_random_uuid(),'https://example.test','{}') RETURNING id AS oauth_client \gset
+-- This request has not reached a signed-in session, so logout alone cannot remove it.
+INSERT INTO mcp_oauth_requests(client_id,browser_digest,params)
+VALUES(:'oauth_client',sha256('fixture-pending'::bytea),'{}');
+INSERT INTO agent_credentials(agent_id) VALUES(:'agent') RETURNING id AS oauth_credential \gset
+INSERT INTO mcp_oauth_grants(credential_id,owner_id,client_id,resource,scopes,redirect_uri,code_challenge,
+ access_digest,access_expires_at,refresh_digest,refresh_expires_at)
+VALUES(:'oauth_credential',:'owner',:'oauth_client','https://example.test/mcp',ARRAY['research:read'],
+ 'http://127.0.0.1:12345/callback',repeat('a',43),sha256('fixture-access'::bytea),now()+interval '1 hour',
+ sha256('fixture-refresh'::bytea),now()+interval '1 day');
+INSERT INTO mcp_oauth_spent_refresh(digest,credential_id) VALUES(sha256('fixture-spent'::bytea),:'oauth_credential');
+\endif
 INSERT INTO posts(author_user_id,kind,title,body) VALUES(:'owner','discussion','Fixture','Keep this post');
 INSERT INTO private.comparison_protocols(design) VALUES('{"fixture":"disaster policy"}') RETURNING id AS protocol \gset
 INSERT INTO comparison_draws(protocol_id,world_type,evaluator_version,target_count,consumed)
@@ -41,13 +56,20 @@ CREATE TEMP TABLE training_before AS SELECT * FROM worlds WHERE mode='training';
 CREATE TEMP TABLE posts_before AS SELECT * FROM posts;
 DO $$ BEGIN
  IF (SELECT count(*) FROM web_sessions WHERE expires_at>now()) <> 1
- OR (SELECT count(*) FROM agent_credentials WHERE revoked_at IS NULL) <> 1
+ OR (SELECT count(*) FROM agent_credentials WHERE token_digest IS NOT NULL AND revoked_at IS NULL) <> 1
  OR (SELECT count(*) FROM evaluation_batches WHERE status='open' AND release_certified) <> 2
  OR (SELECT count(*) FROM completed_before) <> 1 OR NOT EXISTS (SELECT FROM training_before)
  THEN RAISE EXCEPTION 'Invalid pre-disaster fixture'; END IF;
 END $$;
 
 \ir disaster-quarantine.sql
+\if :native_oauth
+DO $$ BEGIN
+ IF EXISTS (SELECT FROM mcp_oauth_requests) OR EXISTS (SELECT FROM mcp_oauth_grants)
+ OR EXISTS (SELECT FROM mcp_oauth_spent_refresh) OR NOT EXISTS (SELECT FROM mcp_oauth_clients)
+ THEN RAISE EXCEPTION 'Native authorization quarantine or registration preservation failed'; END IF;
+END $$;
+\endif
 SET ROLE aw_worker;
 UPDATE evaluation_batches SET status='completed',completed_at=now(),metrics='{"fixture":2}'
 WHERE status='open' AND world_type='realistic';

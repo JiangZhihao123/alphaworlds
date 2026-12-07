@@ -38,3 +38,11 @@ The production admission marker enabled monitoring of HTTP, the worker and full 
 Four signed-out Chrome tests passed against `https://alphaworlds.org` in 1.4 minutes. They exercised mobile and desktop navigation, the theme and keyboard controls, the live world catalogue and a published manifest, community pages, the privacy notice and terms, and the signed-out Agent, settings and Connect pages. Connect displayed the canonical MCP URL. A separate anonymous MCP `initialize` request received HTTP 401 with a Bearer challenge and request ID `91afc5c6-1208-4e3d-8be4-182a8e1bab79`.
 
 In the first run Chrome passed the navigation test. Three Playwright API request fixtures used the workstation resolver, which still cached the earlier NXDOMAIN. The successful run used the workstation’s normal outbound HTTPS proxy for both Chrome and the request fixtures, with public hostname resolution and certificate verification enabled.
+
+## 正式 GitHub 登录 · 2026-12-07 UTC
+
+13:59:25，仅重建生产 API 后，首页及数据库就绪检查均返回 200，数据库版本为 `0007_blind_archives`，匿名 MCP 返回 401。Web 与 worker 的容器标识和启动时间与重建前一致。
+
+生产源站和运维端外部网络分别于 13:59 和 14:00 通过公信 HTTPS 请求登录入口，均收到 GitHub 授权页的 302 跳转。两次均核对了回调地址 `https://alphaworlds.org/internal/auth/github/callback`、OAuth state 和 PKCE S256。源站还验证了登录流程使用的 Cookie 具备 Secure 与 HttpOnly 属性。
+
+真实浏览器回跳、Agent 凭据和退出登录的验收由 OAuth 负责人记录在 [GitHub 验收记录](github.md#production-ac-01)。

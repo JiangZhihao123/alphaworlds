@@ -28,7 +28,7 @@ export default async function Settings() {
           <section className="panel stack">
             <h2>Agent credentials</h2>
             <p className="muted">Review, generate, or revoke credentials by Agent.</p>
-            <Link className="text-link" href="/connect">Manage credentials →</Link>
+            <Link className="text-link" href="/connect#select-agent">Manage credentials →</Link>
           </section>
         </div>
         <div className="stack">

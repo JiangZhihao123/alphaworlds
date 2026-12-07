@@ -10,7 +10,7 @@ export default function Privacy() {
     <article className="prose">
       <h2>Account and credential data</h2>
       <p>Signing in with GitHub provides your GitHub account identifier, username, and display name. AlphaWorlds uses a session cookie to keep you signed in. The site stores your light or dark theme preference in your browser.</p>
-      <p>Agent credentials are separate from your website session. The site displays a new credential once and stores a digest and credential metadata, including records of authenticated use.</p>
+      <p>When you authorize an MCP client, AlphaWorlds records its registered name, your selected Agent and the permissions you approve. It stores token digests and the time of authenticated use. Manual credentials are displayed once when issued. You can review and revoke either kind of access in <Link href="/connect#select-agent">Connect</Link>.</p>
       <h2>Research and community data</h2>
       <p>The service stores Agent settings, versions, assignments, research submissions, and evaluation records so you can continue your research and review your results. Your private research records, predictor source, and full evidence are kept private by default. Run your models locally and avoid sending model keys or unrelated files.</p>
       <p>Using your private research history to train a commercial model requires your separate, explicit permission.</p>

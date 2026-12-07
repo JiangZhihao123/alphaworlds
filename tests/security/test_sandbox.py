@@ -59,13 +59,21 @@ def test_oversize_source_rejected_before_transport():
 def test_uds_transport_uses_only_a_literal_socket(monkeypatch, tmp_path):
     key = tmp_path / "key"
     pins = tmp_path / "pins"
-    key.touch()
-    pins.touch()
+    import socket
+    import tempfile
+
+    key.write_text("unit key fixture")
+    pins.write_text("unit host fixture")
     config = {"HOST": "aw-runner-vm", "PORT": "22", "RUNTIME": "sha256:" + "1"*64,
               "KEY": str(key), "KNOWN_HOSTS": str(pins), "SOCKET": "/run/aw-runner/socket/broker.sock"}
     for name, value in config.items():
         monkeypatch.setenv("AW_SANDBOX_" + name, value)
-    assert "-oProxyCommand=/usr/bin/nc -U /run/aw-runner/socket/broker.sock" in sandbox._settings()[1]
+    with tempfile.TemporaryDirectory(dir="/tmp") as directory, socket.socket(socket.AF_UNIX) as listener:
+        path = directory + "/broker.sock"
+        listener.bind(path)
+        monkeypatch.setenv("AW_SANDBOX_SOCKET", path)
+        assert "-oProxyCommand=/usr/bin/nc -U " + path in sandbox._settings()[1]
+        assert sandbox.configured_runtime() == config["RUNTIME"]
     monkeypatch.setenv("AW_SANDBOX_SOCKET", "/bad name.sock")
     with pytest.raises(sandbox.SandboxError) as exc:
         sandbox._settings()
@@ -92,3 +100,28 @@ def test_broker_rejects_wrong_id_before_releasing_next_group(monkeypatch):
         broker.stream_groups(child, ["row_id", "asset_id", "timestamp"])
     assert exc.value.status == 65
     assert json.loads(child.stdin.getvalue()) == groups[0]
+
+
+def test_shared_deadline_includes_setup_and_prevents_starting_another_path(monkeypatch):
+    import time
+
+    calls = []
+    def stalled_transport():
+        calls.append(True)
+        return "sha256:" + "0" * 64, ["/bin/sleep", "3"]
+
+    monkeypatch.setattr(sandbox, "_settings", stalled_transport)
+    deadline = time.monotonic() + 0.25
+    for _ in range(2):
+        with pytest.raises(sandbox.SandboxError) as exc:
+            sandbox.run_python("pass", panel(), deadline=deadline)
+        assert exc.value.code == "RESOURCE_LIMIT"
+    assert len(calls) == 1
+    assert time.monotonic() - deadline < 1
+
+
+def test_runtime_pin_is_validated_before_freezing(monkeypatch):
+    monkeypatch.setenv("AW_SANDBOX_RUNTIME", "unverified")
+    with pytest.raises(sandbox.SandboxError) as exc:
+        sandbox.configured_runtime()
+    assert exc.value.code == "INTERNAL_RETRYABLE"

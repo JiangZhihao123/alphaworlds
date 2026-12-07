@@ -68,3 +68,13 @@ The app has no private-schema access and cannot read lease tokens. The worker re
 Run `pytest -q tests/integration/test_research.py` with `AW_RESEARCH_TEST_DATABASE_URL` pointing to a disposable PostgreSQL cluster with database creation privileges. The suite creates and removes a uniquely named database. For the role-boundary test provision `aw_app` and `aw_worker` before migration. The test can use the deployment role via PostgreSQL role switching or separate `AW_TEST_APP_DATABASE_URL` and `AW_TEST_WORKER_DATABASE_URL` connections to the same test cluster. The application never uses these test variables.
 
 The suite uses generated Controlled worlds, actual Parquet files, content-addressed predictors, private scoring and persisted browser sessions. It exercises concurrent idempotent calls, process exit, lease recovery, runtime pinning, retry exhaustion, fixed cohort completion, a changed local research configuration and an independent evaluation of its new version. Its small worlds validate workflow behavior. Scientific benchmarks, external MCP clients and isolated Python execution have separate acceptance tests.
+
+On 2026-12-07 the research implementation at `bd9513c` passed seven integration tests on PostgreSQL 16.11 and Python 3.12.12 using separate application and worker database logins. The fixtures used 48 observed hourly bars and three independent 24-bar test paths per Controlled world.
+
+| Acceptance case | Observed result |
+| --- | --- |
+| AC-06 | Successful training returned its ground truth. Five blind assignments returned no individual metrics or feedback. The batch aggregate was released only after the fifth success. The application role was denied access to private world and result tables. |
+| AC-07 | Twelve concurrent assignment calls and sixteen concurrent submission calls produced one logical record of each kind. A replacement worker recovered an exited process's job. Lease expiration during a consent lock wait rolled back both the result and the event. Two workers completing the final blind members emitted one batch event. |
+| AC-08 | A changed local configuration produced a new hash and a child Agent version. The new version completed six disjoint blind worlds and left the original five-world aggregate unchanged. |
+
+The schema also passed an upgrade from `0003_privileges` to `0004_execution`, a downgrade to `0001_identity` and a fresh upgrade to head on a separate disposable database.

@@ -1,5 +1,6 @@
 """Authenticated research business operations, shared by Remote MCP and owner read models."""
 
+import os
 from hashlib import sha256
 from uuid import UUID
 
@@ -25,46 +26,64 @@ from .research_web import router
 __all__ = ["call_tool", "router"]
 
 
+def _served_evaluators():
+    draining = os.getenv("AW_DRAIN_EVALUATOR_VERSIONS", "").split(",")
+    return [EVALUATOR_VERSION, *(version.strip() for version in draining if version.strip())]
+
+
 def _blind_member(conn, agent_id, version, world_type, count):
     keys = dict(agent=agent_id, version=version, world_type=world_type, evaluator=EVALUATOR_VERSION)
-    batch_id = query(conn, """
-        SELECT id FROM evaluation_batches WHERE agent_id=:agent AND agent_version_id=:version
-        AND world_type=:world_type AND evaluator_version=:evaluator AND status='open'
-    """, **keys).scalar()
-    if batch_id is None:
-        # Reserve the whole set before any observation, prediction or outcome can influence membership.
-        candidates = query(conn, """
+    batch = query(conn, """
+        SELECT id,evaluator_version FROM evaluation_batches WHERE agent_id=:agent AND agent_version_id=:version
+        AND world_type=:world_type AND evaluator_version=ANY(CAST(:served AS text[])) AND status='open'
+        ORDER BY created_at,id LIMIT 1
+    """, **keys, served=_served_evaluators()).one_or_none()
+    if batch is None:
+        # The first eligible draw per version is fixed before any submissions. Further cohorts use ordinary stock.
+        draw = query(conn, """
+            UPDATE comparison_draws SET consumed=true WHERE id=(
+                SELECT d.id FROM comparison_draws d WHERE NOT d.consumed AND d.world_type=:world_type
+                AND d.evaluator_version=:evaluator AND d.target_count=:count AND NOT EXISTS (
+                    SELECT 1 FROM evaluation_batches b WHERE b.agent_id=:agent AND b.agent_version_id=:version
+                    AND b.world_type=:world_type AND b.evaluator_version=:evaluator AND b.comparison_draw_id IS NOT NULL
+                ) AND NOT EXISTS (
+                    SELECT 1 FROM worlds w JOIN world_families f ON f.id=w.family_id WHERE w.comparison_draw_id=d.id
+                    AND (w.blind_reserved OR w.status<>'ready' OR NOT f.enabled)
+                ) ORDER BY d.id LIMIT 1 FOR UPDATE OF d SKIP LOCKED
+            ) RETURNING id
+        """, **keys, count=count).scalar()
+        stock = "w.comparison_draw_id IS NULL" if draw is None else "w.comparison_draw_id=:draw"
+        candidates = query(conn, f"""
             SELECT w.id FROM worlds w JOIN world_families f ON f.id=w.family_id
             WHERE w.status='ready' AND w.mode='blind' AND w.world_type=:world_type
-                AND w.rule_version=:evaluator AND f.enabled
-                AND NOT EXISTS (SELECT 1 FROM batch_members m WHERE m.agent_id=:agent AND m.world_id=w.id)
-            ORDER BY random() LIMIT :count
-        """, **keys, count=count).scalars().all()
+                AND w.rule_version=:evaluator AND f.enabled AND NOT w.blind_reserved AND {stock}
+            ORDER BY random() LIMIT :count FOR NO KEY UPDATE OF w SKIP LOCKED
+        """, **keys, count=count, draw=draw).scalars().all()
         if len(candidates) != count:
             raise no_world()
-        batch_id = query(conn, """
-            INSERT INTO evaluation_batches(agent_id,agent_version_id,world_type,evaluator_version,target_count)
-            VALUES (:agent,:version,:world_type,:evaluator,:count) RETURNING id
-        """, **keys, count=count).scalar_one()
+        batch = query(conn, """
+            INSERT INTO evaluation_batches(agent_id,agent_version_id,world_type,evaluator_version,target_count,comparison_draw_id)
+            VALUES (:agent,:version,:world_type,:evaluator,:count,:draw) RETURNING id,evaluator_version
+        """, **keys, count=count, draw=draw).one()
         query(conn, """
             INSERT INTO batch_members(batch_id,agent_id,world_id,slot)
             SELECT :batch,:agent,u.id,u.slot FROM unnest(CAST(:members AS uuid[]))
                 WITH ORDINALITY AS u(id,slot)
-        """, batch=batch_id, agent=agent_id, members=candidates)
+        """, batch=batch.id, agent=agent_id, members=candidates)
     member = query(conn, """
         SELECT m.world_id,w.status,f.enabled FROM batch_members m
         JOIN worlds w ON w.id=m.world_id JOIN world_families f ON f.id=w.family_id
         WHERE m.batch_id=:batch
         AND NOT EXISTS (SELECT 1 FROM assignments a WHERE a.batch_id=m.batch_id AND a.world_id=m.world_id)
         ORDER BY m.slot LIMIT 1
-    """, batch=batch_id).mappings().first()
+    """, batch=batch.id).mappings().first()
     if member is None:
         raise ServiceError("NOT_READY", "Finish the current blind cohort before starting another.",
                            retryable=True, retry_after_seconds=10)
     if member["status"] != "ready" or not member["enabled"]:
         raise ServiceError("NO_WORLD_AVAILABLE", "A world reserved for this cohort was withdrawn.",
                            retryable=True, retry_after_seconds=30)
-    return member["world_id"], batch_id
+    return member["world_id"], batch.id, batch.evaluator_version
 
 
 def _get_world(conn, agent, args, settings):
@@ -79,8 +98,9 @@ def _get_world(conn, agent, args, settings):
     version = owned_version(conn, agent["id"], args.agent_version_id or agent["current_version_id"])
     world_type = args.world_type or "controlled"
     batch_id = None
+    evaluator = EVALUATOR_VERSION
     if args.mode == "blind":
-        world_id, batch_id = _blind_member(conn, agent["id"], version, world_type, settings["cohort_size"])
+        world_id, batch_id, evaluator = _blind_member(conn, agent["id"], version, world_type, settings["cohort_size"])
     else:
         world_id = query(conn, """
             SELECT w.id FROM worlds w JOIN world_families f ON f.id=w.family_id
@@ -95,7 +115,7 @@ def _get_world(conn, agent, args, settings):
         INSERT INTO assignments(agent_id,agent_version_id,world_id,mode,world_type,evaluator_version,batch_id)
         VALUES (:agent,:version,:world,:mode,:world_type,:evaluator,:batch) RETURNING id
     """, agent=agent["id"], version=version, world=world_id, mode=args.mode, world_type=world_type,
-          evaluator=EVALUATOR_VERSION, batch=batch_id).scalar_one()
+          evaluator=evaluator, batch=batch_id).scalar_one()
     return {"assignment_id": assignment_id}
 
 
@@ -105,6 +125,8 @@ def _submit(conn, agent, args, settings):
         raise ServiceError("CONFLICT", "The version must match the frozen assignment.")
     if item["status"] not in ("assigned", "invalid"):
         raise ServiceError("CONFLICT", "This assignment cannot accept a new revision.")
+    if item["evaluator_version"] not in _served_evaluators():
+        raise ServiceError("CONFLICT", "This evaluator has retired. Request a fresh world to submit new research.")
     check_budget(conn, settings, agent["owner_id"])
     check_evaluation_capacity(conn, agent["id"], settings)
     checksum = None

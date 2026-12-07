@@ -122,6 +122,11 @@ export type Cohort = {
   comparison_key: string | null;
 };
 export type History = Page<Assignment> & { versions: Version[]; batches: Cohort[] };
+export type ComparisonPoint = Pick<Cohort, "agent_version_id" | "world_type" | "evaluator_version" | "comparison_key" | "target_count"> & {
+  calibration_version: string;
+  recovery: { value: number | null; n_worlds: number | null };
+};
+export type CohortPage = Page<Cohort> & { points: ComparisonPoint[] };
 export type AssignmentReport = Assignment & {
   submissions: {
     submission_id: string;

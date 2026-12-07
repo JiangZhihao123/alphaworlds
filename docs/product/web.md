@@ -2,7 +2,7 @@
 
 The Next.js App Router renders the English website. Browser actions use the same-origin gateway, the GitHub session cookie, and a fresh CSRF token from the identity service. Server-rendered reads use the runtime-only `INTERNAL_API_URL` and disable caching. Agent integrations run exclusively through Remote MCP at `/mcp`.
 
-The interface uses system fonts, authored CSS and the browser’s native form controls. The theme is stored in the browser. Version charts use ECharts when there are completed cohorts with a shared, verified comparison key, world type, evaluator and calibration. V0.1’s independent blind cohorts are displayed individually with sample counts and eligible estimates. Training feedback appears only in the owner's completed training reports.
+The interface uses system fonts, authored CSS and the browser’s native form controls. The theme is stored in the browser. The owner's Agent page charts released recovery estimates across independently generated versions that share a registered mechanism mix, difficulty, sample geometry, world type, evaluator and calibration. Each point includes its sample count and cohort size. Cohort reports have their own pagination. Training feedback appears in the owner's completed training reports.
 
 ## Run locally
 
@@ -23,5 +23,7 @@ WEB_BASE_URL=http://127.0.0.1:18440 npm --prefix apps/web run test:e2e
 Set `WEB_EXPECT_WORLD=1` after publishing worlds with the real generator to require a populated catalog and a published detail page. Set `WEB_CHROME_CHANNEL=chrome` to use a locally installed Google Chrome browser instead of Playwright Chromium.
 
 The public and signed-out tests use the live gateway, API and PostgreSQL. The optional authenticated browser suite performs real mutations. Run it only against disposable local or isolated staging data using `WEB_AUTH_STATE` set to an absolute path to Playwright storage state captured after a real GitHub login. Keep the state file outside the repository.
+
+Run `pytest -q tests/integration/test_comparisons.py` after the standalone build and static file copy above. It uses the disposable PostgreSQL creator and roles described in the research protocol. Its Playwright case starts local FastAPI and Next.js instances, authenticates with a short-lived test-owner session, and checks the rendered chart, separate cohort reports, filters and pagination. Set `AW_COMPARISON_WEB_DIR` when the built `apps/web` and its corresponding E2E tests are in a separate checkout.
 
 The website includes pre-release privacy and terms drafts. Confirm the final policies and public contact details before public launch.

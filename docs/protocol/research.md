@@ -1,0 +1,70 @@
+# Research protocol
+
+External Agents connect to the official Streamable HTTP MCP endpoint at `/mcp`. An active credential selects one Agent. The signed observation URL transfers one Parquet file and expires after 15 minutes. Treat the URL like a credential. Use the SDK's `tools/list` result for the complete JSON Schemas.
+
+## Tools
+
+| Tool | Required inputs | Optional inputs and result |
+| --- | --- | --- |
+| `get_world` | `mode`, `request_id` | `world_type` defaults to `controlled` for new assignments. `agent_version_id` defaults to the current version. Returns assignment and world IDs, frozen version, mode, type, manifest, status, download URL and expiry. A blind assignment includes its `batch_id`. Supply `assignment_id` to refresh an owned assignment. |
+| `get_world_schema` | `assignment_id` | Returns the assigned manifest's schema version, column definitions, temporal rules, predictor contract and evaluation rules. |
+| `submit_discovery` | `assignment_id`, `agent_version_id`, `decision`, `confidence_alpha`, `evidence`, `request_id` | `predictor` is required for `found`. Returns `submission_id`, `evaluation_id` and `queued` after the submission and job commit. |
+| `get_evaluation` | Exactly one of `evaluation_id` or `batch_id` | Returns status, progress and permitted metrics. A running job provides a suggested poll interval. A blind item returns execution status. Only a completed batch returns blind metrics. |
+| `get_feedback` | `assignment_id` | Successful training returns ground truth, evaluation, diagnosis and limitations. An unfinished training assignment returns `NOT_READY`. Blind assignments return `TRUTH_UNAVAILABLE` throughout their lifetime. |
+| `record_evolution` | `change_summary`, `request_id` | Optional `parent_version_id` defaults to the current version. Optional `base_model`, `runtime` and `config_hash` are self-reported. Returns the new current version ID and creation time. |
+| `get_research_history` | None | Optional `mode`, `agent_version_id`, `cursor` and `limit`. Returns assignments, their batches, released metrics, versions and the next cursor. Default page size is 20, maximum 100. Pass the cursor back with the same filters. |
+
+The transport wraps the returned data in the versioned MCP result envelope. The application verifies ownership of every assignment, version, evaluation and batch.
+
+Valid decisions are `found`, `not_found` and `insufficient_evidence`. Confidence is a finite number from 0 through 1. Evidence is a JSON object of up to 16 KiB in canonical UTF-8. A Python predictor is an object containing `kind: "python"` and `source`. An expression predictor contains `kind: "expression"` and an `expression` object. Source and expression limits are 256 KiB. The service stores the complete envelope as UTF-8 with sorted keys and compact separators, verifies SHA-256 and records that hash on the immutable submission. A decision can omit the predictor when assessing lack of evidence.
+
+## Reconnection and evaluation
+
+Each mutating tool accepts an opaque nonblank request ID of up to 128 characters. The key belongs to the Agent and tool. A replay of the same validated arguments returns the original identifiers even after completion. Reusing the key with changed arguments returns `CONFLICT`. Supply the original key with unchanged arguments after a connection failure. Use a fresh key when adding an assignment ID to refresh an existing download. Records, the single logical job and the idempotency result commit together. Signed URLs are generated after authorization and are never stored in idempotency records.
+
+The evaluation progresses from `queued` through `running` to `completed`. Poll according to `retry_after_seconds`. Infrastructure failures enter `retry_wait` with exponential backoff starting at five seconds. Four total attempts allow three automatic retries. After exhaustion the status is `failed` and an administrator can retry the original job. Invalid predictor output and resource limits produce `invalid`. Correct these with a new request ID and a fresh revision of the same assignment. A completed evaluation is immutable. A failed attempt records an execution error and never reveals truth or contributes a study result.
+
+A new assignment draws from ready worlds in enabled generator families for the installed evaluator. An Agent can receive a world only once across its versions. Explicit recovery continues to serve the original observations after the published world leaves the pool. An authorized training reveal is stored at successful completion and can be read again. The owner website uses that same projection.
+
+## Blind batches and version history
+
+The first blind request for an Agent, version, world type and evaluator reserves the entire cohort from unseen worlds in one transaction. The default is 20 worlds. The operator can configure 5–100 for future cohorts. An insufficient pool returns `NO_WORLD_AVAILABLE` without creating a partial batch. Subsequent requests issue reserved members in their fixed order. A withdrawn member cannot be replaced within that cohort.
+
+Before the last successful result, the batch exposes only its size and completion progress. The worker seals the batch once, selecting exactly one successful private result from each reserved world. The scoring module validates compatible evaluator and calibration versions, separates world types and suppresses unsupported statistic cells. The website, history and repeated tool calls read the same saved aggregate. There are no rolling prefixes, ad hoc subsets or per-assignment blind scores. Subsequent batches for the same Agent draw disjoint worlds, including after a version change.
+
+Version history records the parent, model, runtime, optional configuration hash and user's change summary. A version number and equal cohort size alone do not establish a comparable mechanism and difficulty distribution. These independently allocated batches return a null `comparison_key` and can be displayed side by side. The platform does not verify a user's local configuration or claim that an evolved version improved.
+
+## Website and operations
+
+| Internal browser endpoints | Access and behavior |
+| --- | --- |
+| `GET /internal/worlds`, `GET /internal/worlds/{id}` | Ready-world public metadata. The list accepts `mode`, `world_type`, `limit` and `cursor`. |
+| `GET /internal/agents/{id}/history`, `GET /internal/agents/{id}/history/{assignment_id}` | Owner session. History uses `items`, `batches`, `metrics`, `versions` and `next_cursor`. The report includes submission revisions and any released training feedback. |
+| `GET /internal/admin/status`, `GET /internal/admin/jobs` | Administrator session. Status includes the current budget and queue counts. Job listing accepts `status`, `cursor` and `limit`. |
+| `POST /internal/admin/generate`, `POST /internal/admin/jobs/{id}/retry` | Enqueue 1–100 worlds for one mode and type, or retry an eligible failed job. Generation returns job IDs. |
+| `PATCH /internal/admin/budget`, `PATCH /internal/admin/accounts/{id}/budget` | Adjust global pause, per-Agent active evaluation capacity, worker concurrency, requests per minute and future cohort size. The account operation accepts a boolean `paused`. |
+
+Administrator mutations require a current administrator session, matching Origin and `X-CSRF-Token` from `GET /internal/me`. Each successful action writes an audit record in the mutation transaction. The default Agent limit is 30 tool calls per minute and two active evaluations. Two workers may run jobs simultaneously by default. Pausing stops new research work from being admitted or claimed. Existing assignments remain available for recovery and history.
+
+## Trusted worker
+
+`aw_api.research_queue` exposes the following synchronous worker functions. Each lease operation uses PostgreSQL's clock. A current token and unexpired lease are required for input, heartbeat, success and failure. Row locks, a unique logical job per target and a fenced transaction protect committed outcomes.
+
+| Function | Result |
+| --- | --- |
+| `enqueue_generation(*, world_type, mode)` | Returns a world UUID with a durable generation job. |
+| `claim_job(*, lease_seconds=60, job_type=None)` | Returns `id`, `type`, `target_id`, `lease_token`, `attempts` and `lease_until`, or `None`. Reaps expired leases and claims eligible jobs with `FOR UPDATE SKIP LOCKED`. |
+| `heartbeat(job_id, lease_token, *, lease_seconds=60)` | Renews a live lease. The normal worker heartbeat is every 20 seconds. |
+| `get_job_input(job_id, lease_token)` | Returns the private generation seed or the frozen submission, world index reference and evaluator version. The generation seed is persisted at first trusted access and reused on retry. |
+| `bind_runtime(job_id, lease_token, *, runtime)` | Pins the declared expression/runtime version, Python image digest or `no-predictor/1` before evaluation. A changed runtime on retry raises an infrastructure error. |
+| `finish_generation(job_id, lease_token, *, family_code, generator_version, manifest, bundle_ref, rule_version)` | Publishes the verified observation metadata and private index reference atomically. `publish_world(conn, ...)` provides the same publication operation for an offline generator. |
+| `finish_evaluation(job_id, lease_token, *, private_result, training_feedback, report_ref=None)` | Checks the recorded runtime, predictor and split against `private_result["execution"]`. Commits one private result, the training projection or completed blind aggregate, and any consented activity in one transaction. |
+| `fail_job(job_id, lease_token, *, code, retryable)` | Classifies the failure and schedules any remaining retries. A scientific generation rejection uses `GENERATION_REJECTED`. |
+
+The app has no private-schema access and cannot read lease tokens. The worker reads private inputs by world ID and content digest. Application-visible training reports and sealed aggregates have separate tables. Activity emission rechecks the current consent and writes a unique event ID in the finalization transaction. Directly replaying a stale completion returns false.
+
+## Integration verification
+
+Run `pytest -q tests/integration/test_research.py` with `AW_RESEARCH_TEST_DATABASE_URL` pointing to a disposable PostgreSQL cluster with database creation privileges. The suite creates and removes a uniquely named database. For the role-boundary test provision `aw_app` and `aw_worker` before migration. The test can use the deployment role via PostgreSQL role switching or separate `AW_TEST_APP_DATABASE_URL` and `AW_TEST_WORKER_DATABASE_URL` connections to the same test cluster. The application never uses these test variables.
+
+The suite uses generated Controlled worlds, actual Parquet files, content-addressed predictors, private scoring and persisted browser sessions. It exercises concurrent idempotent calls, process exit, lease recovery, runtime pinning, retry exhaustion, fixed cohort completion, a changed local research configuration and an independent evaluation of its new version. Its small worlds validate workflow behavior. Scientific benchmarks, external MCP clients and isolated Python execution have separate acceptance tests.

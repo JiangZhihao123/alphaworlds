@@ -81,7 +81,7 @@ jobs:
           test "$ready" = "$(printf '%s\n' controlled/training realistic/blind)"
       - name: Validate Linux shell and Compose configuration
         run: |
-          for script in infra/ops/{apply-staging,backup,backup-drill,deploy-from-ci,install-market,install-staging,monitor,prepare-staging,restore-drill}; do bash -n "$script"; done
+          for script in infra/ops/{apply-staging,backup,backup-drill,cleanup-storage,deploy-from-ci,install-market,install-staging,monitor,prepare-staging,restore-drill}; do bash -n "$script"; done
           sudo install -d /etc/alphaworlds-staging
           sudo touch /etc/alphaworlds-staging/{app,worker,migrate}.env
           AW_RELEASE="$GITHUB_SHA" AW_FILES_UID=10001 AW_FILES_GID=10001 docker compose -f infra/compose/staging.yml --profile ops config --quiet
@@ -126,7 +126,7 @@ jobs:
           import sys
           from xml.etree import ElementTree
           required = {"test_identity", "test_mcp", "test_research", "test_realistic", "test_scientific_rule",
-                      "test_blind_archive", "test_comparisons", "test_pool"}
+                      "test_blind_archive", "test_cleanup_artifacts", "test_comparisons", "test_pool"}
           cases = ElementTree.parse(sys.argv[1]).iter("testcase")
           seen = set()
           for case in cases:

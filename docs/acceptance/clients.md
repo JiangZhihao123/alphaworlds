@@ -30,6 +30,24 @@ The signed-out Connect page at `afa7e45` rendered one prompt containing the fixt
 
 The requested and issued scopes were `research:read` and `research:write`. The API tool log contained only `get_research_history`. Each Agent's persisted history contained its one initial version, zero assignments and zero batches. Database readback showed zero worlds, submissions, active grants and manually issued bearers. The local browser used fixture identities. The prompt rendering and model-free native controls were tested separately. A conversational model's interpretation of the pasted text and a real GitHub sign-in are outside this local receipt.
 
+### Private staging receipt, 2026-12-07 UTC
+
+The us-2 staging gateway admitted `b0628d54b67bb66aed8b40c8d37c39c6002e82a2` on `0008_mcp_oauth` at 14:49:11. From the clients' network, anonymous MCP returned HTTP 401, both discovery documents returned HTTP 200, and the resource, issuer and four OAuth endpoints matched staging. The site used `127.0.0.1`. Both clients used `localhost` callbacks, with the override confined to the Codex staging profile.
+
+The browser operator reused a session established through the genuine staging GitHub provider and approved an existing private QA Agent for each client. An initial Codex attempt opened a different Chrome instance and expired before approval. The operator closed that tab and used the verified QA Chrome process and window for each completed approval. Chrome returned directly to the waiting CLI in both cases.
+
+| Staging observation | Codex CLI 0.174.0 | Claude Code 2.1.336 |
+| --- | --- | --- |
+| Browser approval | 15:01:26 | 15:05:28 |
+| Fresh process, seven tools, history read | 15:01:30 | 15:05:32 |
+| History trace | `51f7e45a-1103-4171-ab70-ea66e2626dc4` | `272ca0e3-b577-44a9-93f1-6967c3a1eba9` |
+| Existing assignments / batches / versions returned | 3 / 1 / 2 | 4 / 2 / 3 |
+| First-party page showed the grant revoked | 15:03:39 | 15:06:43 |
+| Already-open connection failed to read history | 15:03:57 | 15:06:58 |
+| Fresh process after native logout | `notLoggedIn`, zero tools | `needs-auth`, zero tools |
+
+The release operator verified two registered clients and two grants. Both actual callback hostnames and paths matched registration. Both used S256, received access and refresh credentials, authenticated and were revoked. Both clients requested `research:read` and `research:write` and only invoked `get_research_history`. The native failures after revocation exposed no attributable HTTP status. The disposable client profiles were removed. Database counts before and after were identical at 84 worlds, 7 assignments, 7 submissions, 7 evaluations and 7 Agent versions.
+
 ## Reproduce
 
 Use a dedicated private test Agent per client and a running evaluation worker. One ready Controlled training world can serve both fresh Agents. For the default run, provision a complete, disjoint Controlled blind cohort for each client. On schemas `0006_comparisons` and `0007_blind_archives`, opening a cohort reserves every member globally, even when the client studies only one. A full rerun needs another unseen training world for that Agent and another complete blind cohort. See the [staging runbook](../runbooks/ops.md) and [Agent credential guide](../protocol/mcp.md).

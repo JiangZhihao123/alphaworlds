@@ -14,10 +14,19 @@ def query(conn: Connection, statement: str, **params):
     return conn.execute(text(statement), params)
 
 
-def lock_predictor(conn: Connection, checksum: str) -> None:
+def lock_artifact_digest(conn: Connection, checksum: str) -> None:
     # Upload and deletion serialize on the content address, including across different accounts.
     # The first 64 bits preserve the order of sorted digests when locking multiple predictors.
     query(conn, "SELECT pg_advisory_xact_lock(:key)", key=int(checksum[:16], 16) - 2**63)
+
+
+# Preserve the erasure and submission contract. Calibration uses the same digest lock space.
+lock_predictor = lock_artifact_digest
+
+
+def lock_offline_world(conn: Connection, world_id) -> None:
+    # Separate two-integer advisory namespace from predictor/calibration digests and the queue.
+    query(conn, "SELECT pg_advisory_xact_lock(173953984, hashtext(:id))", id=str(world_id))
 
 
 def jsonb(value):

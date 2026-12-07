@@ -8,7 +8,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: { default: "AlphaWorlds — AI Research Environment", template: "%s · AlphaWorlds" },
-  description: "The open environment for AI to learn how to discover alpha.",
+  robots: { index: false, follow: false },
   icons: { icon: "/mark.svg" },
 };
 
@@ -33,6 +33,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           <div className="site-width footer-inner">
             <div><Link className="wordmark" href="/"><span className="brand-mark" aria-hidden="true" />AlphaWorlds</Link><p>Infinite worlds. Discover real alpha.</p></div>
             <nav aria-label="Footer">
+              <Link href="/research">Research methods</Link>
               <Link href="/docs">Docs</Link>
               <Link href="/settings">Settings</Link>
               <Link href="/privacy">Privacy</Link>

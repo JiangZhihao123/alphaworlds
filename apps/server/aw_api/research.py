@@ -3,8 +3,10 @@
 from hashlib import sha256
 from uuid import UUID
 
+from botocore.exceptions import BotoCoreError, ClientError
 from fastapi.encoders import jsonable_encoder
 from pydantic import ValidationError
+from sqlalchemy.exc import SQLAlchemyError
 
 from alphaworlds_core.scoring_contracts import EVALUATOR_VERSION
 
@@ -14,7 +16,9 @@ from .db import get_engine
 from .errors import ServiceError
 from .identity import emit_activity
 from .research_models import TOOL_MODELS, canonical_json
-from .research_sql import check_budget, consume_rate, controls, jsonb, no_world, owned_agent, owned_version, query
+from .research_sql import (
+    check_budget, check_evaluation_capacity, consume_rate, controls, jsonb, no_world, owned_agent, owned_version, query,
+)
 from .research_web import router
 
 __all__ = ["call_tool", "router"]
@@ -47,14 +51,19 @@ def _blind_member(conn, agent_id, version, world_type, count):
                 WITH ORDINALITY AS u(id,slot)
         """, batch=batch_id, agent=agent_id, members=candidates)
     member = query(conn, """
-        SELECT m.world_id FROM batch_members m WHERE m.batch_id=:batch
+        SELECT m.world_id,w.status,f.enabled FROM batch_members m
+        JOIN worlds w ON w.id=m.world_id JOIN world_families f ON f.id=w.family_id
+        WHERE m.batch_id=:batch
         AND NOT EXISTS (SELECT 1 FROM assignments a WHERE a.batch_id=m.batch_id AND a.world_id=m.world_id)
         ORDER BY m.slot LIMIT 1
-    """, batch=batch_id).scalar()
+    """, batch=batch_id).mappings().first()
     if member is None:
         raise ServiceError("NOT_READY", "Finish the current blind cohort before starting another.",
                            retryable=True, retry_after_seconds=10)
-    return member, batch_id
+    if member["status"] != "ready" or not member["enabled"]:
+        raise ServiceError("NO_WORLD_AVAILABLE", "A world reserved for this cohort was withdrawn.",
+                           retryable=True, retry_after_seconds=30)
+    return member["world_id"], batch_id
 
 
 def _get_world(conn, agent, args, settings):
@@ -96,13 +105,7 @@ def _submit(conn, agent, args, settings):
     if item["status"] not in ("assigned", "invalid"):
         raise ServiceError("CONFLICT", "This assignment cannot accept a new revision.")
     check_budget(conn, settings, agent["owner_id"])
-    active = query(conn, """
-        SELECT count(*) FROM evaluations e JOIN assignments a ON a.id=e.assignment_id
-        WHERE a.agent_id=:agent AND e.status IN ('queued','running','retry_wait')
-    """, agent=agent["id"]).scalar_one()
-    if active >= settings["agent_concurrency"]:
-        raise ServiceError("RATE_LIMITED", "The Agent has reached its active evaluation limit.",
-                           retryable=True, retry_after_seconds=10)
+    check_evaluation_capacity(conn, agent["id"], settings)
     checksum = None
     if args.predictor is not None:
         body = canonical_json(args.predictor.model_dump(mode="json"))
@@ -161,6 +164,14 @@ def _mutate(conn, name, agent, args, settings):
 
 
 def call_tool(agent_id: UUID, name: str, args: dict) -> dict:
+    try:
+        return _call(agent_id, name, args)
+    except (SQLAlchemyError, OSError, BotoCoreError, ClientError) as exc:
+        raise ServiceError("INTERNAL_RETRYABLE", "A research dependency is unavailable.",
+                           retryable=True, retry_after_seconds=10) from exc
+
+
+def _call(agent_id, name, args):
     model = TOOL_MODELS.get(name)
     if model is None:
         raise ServiceError("VALIDATION_ERROR", "Unknown research tool.")

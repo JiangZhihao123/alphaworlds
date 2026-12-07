@@ -8,7 +8,7 @@ from sqlalchemy import Connection
 from .db import get_engine
 from .errors import ServiceError
 from .identity import emit_activity
-from .research_sql import check_budget, controls, jsonb, not_found, public_manifest, query
+from .research_sql import check_budget, check_evaluation_capacity, controls, jsonb, not_found, public_manifest, query
 
 
 def enqueue_world(conn, world_type, mode):
@@ -172,11 +172,36 @@ def get_job_input(job_id: UUID, lease_token: UUID) -> dict | None:
         return {"type": job["type"], **row}
 
 
-def _succeed(conn, job_id):
-    query(conn, """
+def bind_runtime(job_id: UUID, lease_token: UUID, *, runtime: str) -> bool:
+    """Only the first valid execution can bind a runtime. Infrastructure retries reuse it."""
+    with get_engine().begin() as conn:
+        job = _leased(conn, job_id, lease_token, "evaluate")
+        if job is None:
+            return False
+        if (not isinstance(runtime, str) or not 1 <= len(runtime) <= 200 or not runtime.strip()
+                or not runtime.isascii() or not runtime.isprintable()):
+            raise ValueError("A concrete execution runtime is required.")
+        query(conn, """
+            INSERT INTO private.evaluation_runtime(evaluation_id,runtime) VALUES (:target,:runtime)
+            ON CONFLICT (evaluation_id) DO NOTHING
+        """, target=job["target_id"], runtime=runtime)
+        pinned = query(conn, """
+            SELECT runtime FROM private.evaluation_runtime WHERE evaluation_id=:target
+        """, target=job["target_id"]).scalar_one()
+        if pinned != runtime:
+            raise RuntimeError("The worker runtime differs from the frozen evaluation runtime.")
+        return True
+
+
+def _succeed(conn, job_id, lease_token):
+    updated = query(conn, """
         UPDATE jobs SET status='succeeded',lease_token=NULL,lease_until=NULL,last_error=NULL,updated_at=clock_timestamp()
-        WHERE id=:job
-    """, job=job_id)
+        WHERE id=:job AND status='running' AND lease_token=:token AND lease_until>clock_timestamp()
+    """, job=job_id, token=lease_token).rowcount
+    if not updated:
+        # A long aggregate or consent-row wait can outlive the lease while the job row is locked.
+        conn.rollback()
+    return bool(updated)
 
 
 def finish_generation(job_id: UUID, lease_token: UUID, *, family_code: str, generator_version: str,
@@ -189,8 +214,7 @@ def finish_generation(job_id: UUID, lease_token: UUID, *, family_code: str, gene
         publish_world(conn, world_id=job["target_id"], **world, family_code=family_code,
                       generator_version=generator_version, manifest=manifest, bundle_ref=bundle_ref,
                       rule_version=rule_version)
-        _succeed(conn, job_id)
-        return True
+        return _succeed(conn, job_id, lease_token)
 
 
 def _seal_batch(conn, batch_id, agent):
@@ -232,14 +256,22 @@ def finish_evaluation(job_id: UUID, lease_token: UUID, *, private_result: dict,
             return False
         row = query(conn, """
             SELECT e.assignment_id,e.evaluator_version,a.agent_id,a.mode,a.world_type,a.batch_id,
-                   s.decision,s.confidence_alpha
+                   s.decision,s.confidence_alpha,s.predictor_hash,rt.runtime,t.bundle_ref
             FROM evaluations e JOIN assignments a ON a.id=e.assignment_id JOIN submissions s ON s.id=e.submission_id
+            LEFT JOIN private.evaluation_runtime rt ON rt.evaluation_id=e.id
+            JOIN private.world_truths t ON t.world_id=a.world_id
             WHERE e.id=:target
         """, target=job["target_id"]).mappings().one()
         if any(private_result[k] != row[k] for k in ("world_type","evaluator_version","decision","confidence_alpha")):
             raise ValueError("The worker result does not match the frozen submission.")
         if (training_feedback is not None) != (row["mode"] == "training"):
             raise ValueError("Feedback must be supplied exclusively for successful training evaluations.")
+        execution = private_result.get("execution")
+        if (row["runtime"] is None or not isinstance(execution, dict)
+                or execution.get("runtime") != row["runtime"]
+                or execution.get("predictor_sha256") != row["predictor_hash"]
+                or execution.get("split_sha256") != row["bundle_ref"]):
+            raise ValueError("Evaluation execution does not match the frozen runtime, predictor or split.")
         query(conn, """
             INSERT INTO private.evaluation_results(evaluation_id,result,report_ref) VALUES (:target,:result,:ref)
         """, target=job["target_id"], result=jsonb(private_result), ref=report_ref)
@@ -261,8 +293,7 @@ def finish_evaluation(job_id: UUID, lease_token: UUID, *, private_result: dict,
             emit_activity(conn, agent_id=row["agent_id"], event_id=job["target_id"], event_kind="training_completed")
         else:
             _seal_batch(conn, row["batch_id"], row["agent_id"])
-        _succeed(conn, job_id)
-        return True
+        return _succeed(conn, job_id, lease_token)
 
 
 def fail_job(job_id: UUID, lease_token: UUID, *, code: str, retryable: bool) -> bool:
@@ -297,13 +328,7 @@ def retry_job(conn, job_id):
         if agent is None:
             raise ServiceError("CONFLICT", "The Agent is inactive.")
         check_budget(conn, settings, agent["owner_id"])
-        active = query(conn, """
-            SELECT count(*) FROM assignments a JOIN evaluations e ON e.assignment_id=a.id
-            WHERE a.agent_id=:agent AND e.status IN ('queued','running','retry_wait')
-        """, agent=agent["id"]).scalar_one()
-        if active >= settings["agent_concurrency"]:
-            raise ServiceError("RATE_LIMITED", "The Agent has reached its active evaluation limit.",
-                               retryable=True, retry_after_seconds=10)
+        check_evaluation_capacity(conn, agent["id"], settings)
         _evaluation_state(conn, job["target_id"], "queued", "submitted")
     else:
         check_budget(conn, settings)

@@ -84,6 +84,16 @@ def check_budget(conn, settings, owner_id=None):
                            retryable=True, retry_after_seconds=60)
 
 
+def check_evaluation_capacity(conn, agent_id, settings):
+    active = query(conn, """
+        SELECT count(*) FROM evaluations e JOIN assignments a ON a.id=e.assignment_id
+        WHERE a.agent_id=:agent AND e.status IN ('queued','running','retry_wait')
+    """, agent=agent_id).scalar_one()
+    if active >= settings["agent_concurrency"]:
+        raise ServiceError("RATE_LIMITED", "The Agent has reached its active evaluation limit.",
+                           retryable=True, retry_after_seconds=10)
+
+
 def consume_rate(conn, agent_id, limit):
     hit = query(conn, """
         INSERT INTO research_rate_counters AS r (agent_id,window_start,calls)

@@ -17,16 +17,16 @@ ID = re.compile(r"[0-9a-f]{64}")
 
 
 def receive(destination, previous, image):
-    # Each file name binds immutable provider version and an independently computed plaintext hash.
+    # Older checkouts used provider version IDs before the plaintext hash in the file name.
     objects = destination / "objects"
     objects.mkdir()
     known = {}
     if previous.exists():
         for path in previous.iterdir():
-            identity, checksum, suffix = path.name.split(".")
-            if not ID.fullmatch(identity) or not ID.fullmatch(checksum) or suffix != "gpg":
+            parts = path.name.split(".")
+            if len(parts) not in (2, 3) or parts[-1] != "gpg" or not all(ID.fullmatch(x) for x in parts[:-1]):
                 raise ValueError("Invalid prior object")
-            known[identity] = path
+            known[parts[-2]] = path
     program = "/usr/local/libexec/alphaworlds-production/r2-stream.py"
     state = Path("/srv/alphaworlds-production/work")
     # Charge the maximum number of requests before any outbound I/O, including failed attempts.
@@ -37,10 +37,10 @@ def receive(destination, previous, image):
     with sqlite3.connect(state / "requests.sqlite") as ledger:
         # A missing ledger must be reconciled manually; reinstall never resets counters.
         row = ledger.execute("SELECT lists,gets FROM usage WHERE month=?", (month,)).fetchone()
-        if row is None or row[0] + 3 > int(lists) or row[1] + budget > int(gets):
+        if row is None or row[0] > int(lists) or row[1] + budget > int(gets):
             raise ValueError("R2 budget exhausted or uninitialized")
-        ledger.execute("UPDATE usage SET lists=lists+3,gets=gets+? WHERE month=?", (budget, month))
-    cache = state / "world-index-dependencies.json"
+        ledger.execute("UPDATE usage SET gets=gets+? WHERE month=?", (budget, month))
+    cache = state / "world-index-by-sha256.json"
     indexes = json.loads(cache.read_text()) if cache.exists() else {}
     command = ["docker", "run", "--rm", "-i", "--pull=never", "--read-only", "--cap-drop=ALL",
                "--security-opt=no-new-privileges", "--user=10001:10001", "--memory=96m", "--cpus=0.25",
@@ -49,7 +49,7 @@ def receive(destination, previous, image):
                "-v", f"{program}:/backup.py:ro", image, "python", "/backup.py"]
     inventory = None
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as remote:
-        remote.stdin.write(json.dumps([list(known),list(indexes)]).encode())
+        remote.stdin.write(json.dumps([[json.loads(line) for line in (destination / "references").read_text().splitlines()], list(known), indexes]).encode())
         remote.stdin.close()
         with tarfile.open(fileobj=remote.stdout, mode="r|") as archive:
             for member in archive:
@@ -57,7 +57,7 @@ def receive(destination, previous, image):
                     raise ValueError("Invalid artifact stream")
                 with archive.extractfile(member) as source:
                     if member.name == "inventory.json":
-                        inventory = json.load(source)
+                        inventory, calls = json.load(source)
                         continue
                     if not ID.fullmatch(member.name):
                         raise ValueError("Invalid artifact version")
@@ -70,7 +70,9 @@ def receive(destination, previous, image):
                         cipher.stdin.close()
                         if cipher.wait():
                             raise ValueError("Artifact encryption failed")
-                    final = objects / f"{member.name}.{sha.hexdigest()}.gpg"
+                    if sha.hexdigest() != member.name:
+                        raise ValueError("Object bytes do not match referenced SHA-256")
+                    final = objects / f"{member.name}.gpg"
                     target.rename(final)
                     known[member.name] = final
         # Drain tar block padding before waiting for the producer.
@@ -82,38 +84,27 @@ def receive(destination, previous, image):
         for row in (previous.parent / "SHA256SUMS").read_text().splitlines():
             digest, name = row.split(maxsplit=1)
             sums[name.removeprefix("./")] = digest
+    current_indexes = {}
     for entry in inventory:
-        path = known[entry["id"]]
-        if path.parent != objects:
+        sha = entry["sha256"]
+        target = objects / (sha + ".gpg")
+        if not target.exists():
+            path = known[sha]
             previous_hash = hashlib.sha256()
             with path.open("rb") as source:
                 while block := source.read(1024 * 1024):
                     previous_hash.update(block)
             if previous_hash.hexdigest() != sums.get("objects/" + path.name):
                 raise ValueError("Prior ciphertext failed integrity verification")
-            os.link(path, objects / path.name)
-        entry["sha256"] = path.name.split(".")[1]
-    checksums = {(e["partition"], e["key"]): e["sha256"] for e in inventory}
-    def require(partition, key, digest):
-        if not isinstance(digest, str) or not ID.fullmatch(digest) or checksums.get((partition, key)) != digest:
-            raise ValueError("Missing or mismatched referenced object")
-    for row in (destination / "references").read_text().splitlines():
-        require(*json.loads(row))
-    current_indexes = {}
-    for entry in inventory:
-        if entry["partition"] == "private" and re.fullmatch(r"worlds/[0-9a-f-]{36}/index\.json", entry["key"]):
-            world = entry["key"].split("/")[1]
-            deps = entry.pop("dependencies", None) or indexes[entry["id"]]
-            require("observations", f"assigned/{world}/observations.parquet", deps[0])
-            for i, checksum in enumerate(deps[1:]):
-                require("private", f"worlds/{world}/path-{i}.parquet", checksum)
-            current_indexes[entry["id"]] = deps
+            os.link(path, target)
+        if "dependencies" in entry:
+            current_indexes[sha] = entry.pop("dependencies")
     pending = cache.with_suffix(".pending")
     pending.write_text(json.dumps(current_indexes))
     pending.replace(cache)
     with (destination / "inventory.gpg").open("xb") as sink:
         subprocess.run(ENCRYPT, input=json.dumps(inventory).encode(), stdout=sink, check=True)
-    print(f"R2 objects={len(inventory)} new_gets={sum(p.parent == objects for p in known.values())} lists=3")
+    print(f"R2 objects={len(inventory)} new_gets={calls} lists=0")
 
 
 def expire(root):

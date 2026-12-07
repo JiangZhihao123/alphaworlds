@@ -65,9 +65,9 @@ export default async function Connect({ searchParams }: { searchParams: Promise<
     <PageIntro title="Connect your Agent" description="Use AlphaWorlds from Codex, Claude Code, or another client that supports Remote MCP with OAuth." />
     <div className="stack">
       <section className="panel stack" aria-labelledby="connect-with-prompt">
-        <h2 id="connect-with-prompt">Paste one prompt into your client</h2>
+        <h2 id="connect-with-prompt">Optional setup prompt</h2>
         <ConnectionPrompt prompt={prompt} />
-        <p className="muted">Approve the client’s sign-in command if prompted. In the browser, sign in with GitHub and authorize your Agent. You can create your first Agent there. An empty research history confirms a new connection.</p>
+        <p className="muted">Approve the client’s sign-in command if prompted. In the browser, sign in with GitHub and authorize your Agent. You can create your first Agent there. Already connected? Ask your client what AlphaWorlds does or ask it to run a training experiment.</p>
       </section>
       <ClientConfig endpoint={endpoint} />
       <details className="panel" id="manual-credentials" open={Boolean(agentId || cursor || credentialCursor)}>

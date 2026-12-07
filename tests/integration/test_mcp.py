@@ -129,7 +129,12 @@ async def _sdk_session(endpoint, token):
                 assert info.serverInfo.name == "AlphaWorlds"
                 assert info.protocolVersion == types.LATEST_PROTOCOL_VERSION
                 assert info.capabilities.tools is not None
+                assert "simulated financial markets" in info.instructions
+                assert "mode=training, world_type=controlled" in info.instructions
                 assert "Blind evaluations" in info.instructions
+                assert all(name in info.instructions for name in (
+                    "get_world_schema", "submit_discovery", "get_evaluation", "get_feedback",
+                ))
                 assert session_id() is None
                 yield session, client
 
@@ -156,11 +161,15 @@ async def test_sdk_research_identity_scopes_and_revocation(endpoint, agents):
         listed = (await one.list_tools()).tools
         assert {tool.name for tool in listed} == TOOLS
         assert all(tool.inputSchema["additionalProperties"] is False for tool in listed)
+        world = next(tool for tool in listed if tool.name == "get_world")
+        assert all(term in world.description for term in ("simulated financial markets", "training", "Blind", "cohort"))
         first_history, second_history = await asyncio.gather(
             one.call_tool("get_research_history"), two.call_tool("get_research_history"),
         )
         first_data = _result(first_history)["data"]
         second_data = _result(second_history)["data"]
+        for data in (first_data, second_data):
+            assert data["assignments"] == [] and data["batches"] == []
         assert [version["id"] for version in first_data["versions"]] == [str(first.version_id)]
         assert [version["id"] for version in second_data["versions"]] == [str(second.version_id)]
 

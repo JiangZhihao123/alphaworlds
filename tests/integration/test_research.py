@@ -4,12 +4,14 @@ import hashlib
 import json
 import os
 import secrets
+import shutil
 import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
+from threading import Event
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 import pytest
@@ -26,7 +28,7 @@ from alphaworlds_core.predictor import predict_expression
 from alphaworlds_core.realistic import generate_realistic
 from alphaworlds_core.scoring import EVALUATOR_VERSION, score_submission
 from alphaworlds_core.worlds import generate_controlled
-from aw_api import identity, research, research_queue as queue, storage
+from aw_api import identity, research, research_queue as queue, scientific_rule, storage, worker
 from aw_api.db import get_engine
 from aw_api.errors import ServiceError
 from aw_api.research_models import canonical_json
@@ -147,13 +149,219 @@ def scored_input(job):
                            confidence_alpha=item["confidence_alpha"])
     raw["execution"] = {"runtime": runtime, "predictor_sha256": item["predictor_hash"], "split_sha256": item["bundle_ref"]}
     safe = training_feedback(mode="training", truth=saved.truth, result=raw) if item["mode"] == "training" else None
-    return {"private_result": raw, "training_feedback": safe, "report_ref": storage.store_report(item["evaluation_id"], raw)}
+    return {"private_result": raw, "training_feedback": safe, "store_report": True}
 
 
 def finish(job):
     result = scored_input(job)
     assert queue.finish_evaluation(job["id"], job["lease_token"], **result)
     return result["private_result"]
+
+
+@pytest.fixture
+def erasure_databases(monkeypatch, tmp_path):
+    names = {
+        "creator": "AW_RESEARCH_TEST_DATABASE_URL", "migrate": "AW_TEST_DATABASE_URL",
+        "app": "AW_TEST_APP_DATABASE_URL", "worker": "AW_TEST_WORKER_DATABASE_URL",
+    }
+    if not all(os.getenv(setting) for setting in names.values()):
+        pytest.skip("Account erasure needs disposable PostgreSQL creator, maintenance, app and worker logins.")
+    urls = {role: make_url(os.environ[setting]) for role, setting in names.items()}
+    suffix = uuid4().hex
+    source, restored = f"aw_erase_test_{suffix}", f"aw_restore_test_{suffix}"
+    creator = create_engine(urls["creator"], isolation_level="AUTOCOMMIT")
+    source_creator = create_engine(urls["creator"].set(database=source))
+
+    def url(role, database=source):
+        return urls[role].set(database=database).render_as_string(hide_password=False)
+
+    with creator.connect() as c:
+        query(c, f"CREATE DATABASE {source}")
+    try:
+        with source_creator.begin() as c:
+            query(c, "GRANT CREATE ON SCHEMA public TO aw_migrate")
+            query(c, f"GRANT CREATE ON DATABASE {source} TO aw_migrate")
+        source_creator.dispose()
+        monkeypatch.setenv("AW_ENV", "test")
+        monkeypatch.setenv("AW_STORAGE", "filesystem")
+        monkeypatch.setenv("PUBLIC_BASE_URL", ORIGIN)
+        monkeypatch.setenv("AW_DOWNLOAD_SECRET", secrets.token_urlsafe(40))
+        for kind in ("OBSERVATION", "PREDICTOR", "PRIVATE"):
+            monkeypatch.setenv(f"AW_{kind}_DIR", str(tmp_path / "live" / kind.lower()))
+        monkeypatch.setenv("DATABASE_URL", url("migrate"))
+        command.upgrade(Config(str(ROOT / "alembic.ini")), "head")
+        monkeypatch.setenv("DATABASE_URL", url("app"))
+        migration, work = [create_engine(url(role)) for role in ("migrate", "worker")]
+        get_engine.cache_clear()
+        monkeypatch.setattr(queue, "get_engine", lambda: work)
+        monkeypatch.setattr(scientific_rule, "get_engine", lambda: work)
+
+        def snapshot():
+            for engine in (migration, work, get_engine()):
+                engine.dispose()
+            with creator.connect() as c:
+                query(c, f"CREATE DATABASE {restored} TEMPLATE {source}")
+
+        try:
+            yield migration, work, snapshot, url, restored
+        finally:
+            for engine in (migration, work, get_engine()):
+                engine.dispose()
+            get_engine.cache_clear()
+    finally:
+        source_creator.dispose()
+        with creator.connect() as c:
+            query(c, f"DROP DATABASE IF EXISTS {restored} WITH (FORCE)")
+            query(c, f"DROP DATABASE {source} WITH (FORCE)")
+        creator.dispose()
+
+
+def test_account_erasure_fences_worker_and_replays_older_checkpoint(erasure_databases, monkeypatch, tmp_path):
+    migration, work, snapshot, url, restored = erasure_databases
+    alice, _, owner = make_agent(migration, public=True)
+    bob, _, stranger = make_agent(migration, public=True)
+    a, headers = browser(migration, owner)
+    b, other_headers = browser(migration, stranger)
+    session = a.cookies["__Host-aw_session"]
+    credential = a.post(f"/internal/agents/{alice}/credentials", headers=headers).raise_for_status().json()["token"]
+    post = {"title": "Generated discussion", "body": "Generated content"}
+    thread = a.post("/internal/posts", headers=headers, json=post).raise_for_status().json()["id"]
+    other = b.post("/internal/posts", headers=other_headers, json=post).raise_for_status().json()["id"]
+    for client, h, p in ((a, headers, other), (b, other_headers, thread), (b, other_headers, other)):
+        client.post(f"/internal/posts/{p}/comments", headers=h, json={"body": "Generated reply"}).raise_for_status()
+    for _ in range(2):
+        world_id = uuid4()
+        bundle = generate_controlled(world_id=world_id, seed=37, mode="training", family="null",
+                                     target_ic=0, n_bars=48, n_assets=1, test_bars=24, n_paths=3)
+        bundle.provenance["scoring_rule"] = scientific_rule.freeze_rule(bundle)
+        manifest, ref = storage.store_world(world_id, bundle)
+        with work.begin() as c:
+            queue.publish_world(c, world_id=world_id, world_type="controlled", mode="training", family_code="null",
+                                generator_version=bundle.truth["generator_version"], manifest=manifest,
+                                bundle_ref=ref, rule_version=EVALUATOR_VERSION)
+
+    def predictor(name):
+        return {"kind": "expression", "expression": {"op": "feature", "name": name}}
+
+    shared = predictor("feature_00")
+    unique = predictor("feature_01")
+    first = submit(alice, world(alice), decision="found", predictor=shared)
+    remaining = submit(bob, world(bob), decision="found", predictor=shared)
+    assert worker.run_one(job_type="evaluate") and worker.run_one(job_type="evaluate")
+    first_id, other_id = (UUID(item["evaluation_id"]) for item in (first, remaining))
+    reports = tmp_path / "live/private/reports"
+    assert list((reports / str(first_id)).iterdir()) and list((reports / str(other_id)).iterdir())
+    snapshot()
+
+    late = submit(alice, world(alice), decision="found", predictor=unique)
+    late_id = UUID(late["evaluation_id"])
+    storage.store_report(late_id, {"previous_attempt": True})
+    job = queue.claim_job(lease_seconds=4, job_type="evaluate")
+    assert job["target_id"] == late_id
+    item = queue.get_job_input(job["id"], job["lease_token"])
+    wrote, release = Event(), Event()
+    original_store = storage.store_report
+
+    def blocked_store(evaluation, result):
+        key = original_store(evaluation, result)
+        wrote.set()
+        assert release.wait(10)
+        return key
+
+    monkeypatch.setattr(storage, "store_report", blocked_store)
+    journal = tmp_path / "journal"
+    journal.mkdir(mode=0o700)
+    bad_path = tmp_path / "file-instead-of-artifact-directory"
+    bad_path.touch()
+
+    def erase(request_id, *, role="migrate", database=None, restore=False, **overrides):
+        arguments = [sys.executable, "-m", "aw_api.erase_account", str(request_id), "--journal", str(journal)]
+        if restore:
+            arguments.append("--restore")
+        database_url = url(role, database) if database else url(role)
+        return subprocess.run(arguments, cwd=ROOT, capture_output=True, text=True, timeout=15,
+                              env={**os.environ, "DATABASE_URL": database_url,
+                                   "PYTHONPATH": "apps/server:packages/alphaworlds-core/src", **overrides})
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        finishing = pool.submit(worker._evaluate, job, item, Event())
+        try:
+            assert wrote.wait(5)
+            requested = a.post("/internal/settings/deletion", headers=headers).raise_for_status().json()
+            request_id = requested["id"]
+            assert requested["status"] == "pending"
+            a.cookies.set("__Host-aw_session", session, domain="research.alphaworlds.test", path="/")
+            assert a.get("/internal/me").json()["user"] is None
+            expect("UNAUTHORIZED", identity.authenticate_agent, credential)
+            expect("NOT_FOUND", research.call_tool, alice, "get_research_history", {})
+            assert b.get(f"/internal/posts/{thread}").status_code == 404
+            assert b.get(f"/internal/posts/{other}").status_code == 200
+            shutil.copytree(tmp_path / "live", tmp_path / "restored")
+
+            failed = pool.submit(erase, request_id, AW_PREDICTOR_DIR=str(bad_path))
+            deadline = time.monotonic() + 8
+            entry = journal / f"{request_id}.json"
+            while not entry.exists() and time.monotonic() < deadline:
+                time.sleep(0.02)
+            assert entry.is_file() and not failed.done()
+            assert len(list((reports / str(late_id)).glob("*.json"))) == 2
+            while time.monotonic() < deadline:
+                with migration.connect() as c:
+                    if query(c, "SELECT clock_timestamp() >= :expires", expires=job["lease_until"]).scalar_one():
+                        break
+                time.sleep(0.02)
+            else:
+                pytest.fail("The worker lease did not expire while finalization was paused.")
+        finally:
+            release.set()
+        assert finishing.result(timeout=5) is False
+        failure = failed.result(timeout=10)
+        assert failure.returncode == 1 and "NotADirectoryError" in failure.stderr
+        with migration.connect() as c:
+            assert query(c, "SELECT status FROM deletion_requests").scalar_one() == "pending"
+            assert not query(c, "SELECT 1 FROM private.evaluation_results WHERE evaluation_id=:id", id=late_id).scalar()
+        for role in ("app", "worker"):
+            assert "aw_migrate" in erase(request_id, role=role).stderr
+        assert "does not exist" in erase(uuid4()).stderr
+        completions = list(pool.map(erase, (request_id, request_id)))
+        assert all(completion.returncode == 0 for completion in completions), completions
+        assert {completion.stdout.strip().split()[-1] for completion in completions} == {"completed", "already_completed"}
+
+    def assert_erased(engine, root):
+        with engine.connect() as c:
+            for table, key in (("users", "id"), ("agents", "owner_id"), ("web_sessions", "user_id"),
+                               ("comments", "author_id"), ("research_account_controls", "owner_id")):
+                assert not query(c, f"SELECT 1 FROM {table} WHERE {key}=:owner", owner=owner).scalar()
+            assert not query(c, "SELECT 1 FROM jobs WHERE target_id IN (:first,:late)", first=first_id, late=late_id).scalar()
+            assert not query(c, "SELECT 1 FROM audit_events WHERE subject_id IN (:user,:agent)", user=owner, agent=alice).scalar()
+            assert query(c, "SELECT action FROM audit_events WHERE subject_id=:agent", agent=bob).scalar_one() == "activity_published"
+            assert not query(c, "SELECT 1 FROM identity_rate_limits WHERE actor=:owner", owner=str(owner)).scalar()
+            receipt = query(c, "SELECT user_id,status,completed_at FROM deletion_requests").one()
+            assert receipt.user_id is None and receipt.status == "completed" and receipt.completed_at is not None
+            assert query(c, "SELECT author_id FROM comments WHERE post_id=:post", post=other).scalar_one() == stranger
+            assert query(c, "SELECT count(*) FROM worlds").scalar_one() == 2
+            assert query(c, "SELECT evaluation_id FROM private.evaluation_results").scalar_one() == other_id
+        for removed in (first_id, late_id):
+            assert not (root / f"private/reports/{removed}").exists()
+        for source, exists in ((unique, False), (shared, True)):
+            checksum = storage.digest(canonical_json(source))
+            assert (root / f"predictor/sha256/{checksum}.json").exists() == exists
+        assert (root / f"private/reports/{other_id}").is_dir()
+        assert len(list((root / "observation").rglob("*.parquet"))) == 2
+
+    assert_erased(migration, tmp_path / "live")
+    assert not queue.heartbeat(job["id"], job["lease_token"])
+    assert not queue.finish_evaluation(job["id"], job["lease_token"], private_result={}, training_feedback=None,
+                                       store_report=True)
+    replay = erase(request_id, database=restored, restore=True,
+                   AW_PRIVATE_DIR=str(tmp_path / "restored/private"),
+                   AW_PREDICTOR_DIR=str(tmp_path / "restored/predictor"))
+    assert replay.returncode == 0 and replay.stdout.strip().endswith(" completed"), replay.stderr
+    restored_engine = create_engine(url("migrate", restored))
+    try:
+        assert_erased(restored_engine, tmp_path / "restored")
+    finally:
+        restored_engine.dispose()
 
 
 def expire(db, job):

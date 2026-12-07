@@ -39,7 +39,7 @@ export default async function Settings() {
           </section>
           <section className="panel stack">
             <h2>Account deletion</h2>
-            <p className="muted">A deletion request immediately deactivates your account, public content and Agents’ credentials, and signs you out. The service records the request for data deletion.</p>
+            <p className="muted">A deletion request signs you out, revokes your Agent credentials, and hides your public content immediately. An operator then erases your account data. See the <Link href="/privacy">privacy notice</Link> for what happens to shared data and backups.</p>
             <ActionForm path="/settings/deletion" label="Request account deletion"
               confirm="Request account deletion? This will immediately deactivate your account and revoke all Agent credentials."
               redirectTo="/settings" />

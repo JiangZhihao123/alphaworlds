@@ -17,7 +17,8 @@ from .errors import ServiceError
 from .identity import emit_activity
 from .research_models import TOOL_MODELS, canonical_json
 from .research_sql import (
-    check_budget, check_evaluation_capacity, consume_rate, controls, jsonb, no_world, owned_agent, owned_version, query,
+    check_budget, check_evaluation_capacity, consume_rate, controls, jsonb, lock_predictor, no_world,
+    owned_agent, owned_version, query,
 )
 from .research_web import router
 
@@ -109,8 +110,9 @@ def _submit(conn, agent, args, settings):
     checksum = None
     if args.predictor is not None:
         body = canonical_json(args.predictor.model_dump(mode="json"))
-        checksum = storage.save_predictor(body)
-        if checksum != sha256(body).hexdigest():
+        checksum = sha256(body).hexdigest()
+        lock_predictor(conn, checksum)
+        if storage.save_predictor(body) != checksum:
             raise ServiceError("INTERNAL_RETRYABLE", "The stored predictor failed verification.",
                                retryable=True, retry_after_seconds=10)
     submission = query(conn, """

@@ -154,6 +154,10 @@ def lock_actor(conn: Connection, user: User, *, admin: bool = False) -> None:
 
 def rate_limit(actor: UUID | str, action: str, per_minute: int) -> None:
     with get_engine().begin() as conn:
+        if isinstance(actor, UUID) and not conn.execute(text("""
+            SELECT 1 FROM users WHERE id = :id AND status = 'active' FOR KEY SHARE
+        """), {"id": actor}).scalar_one_or_none():
+            raise HTTPException(403, "Your account cannot perform this action.")
         hit = conn.execute(text("""
             INSERT INTO identity_rate_limits (actor, action, window_end, hits)
             VALUES (:actor, :action, clock_timestamp() + interval '1 minute', 1)

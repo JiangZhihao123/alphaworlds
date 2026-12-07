@@ -37,7 +37,9 @@ export function CohortResults({ batches, versions }: { batches: Cohort[]; versio
             {typeof batch.metrics?.calibration_status === "string" && <p className="small muted">Calibration {label(batch.metrics.calibration_status).toLowerCase()}</p>}
           </div>
           {batch.metrics ? <MetricTable values={cohortMetrics(batch)} />
-            : <p className="small muted">Aggregate metrics become available after the cohort completes.</p>}
+            : <p className="small muted">{batch.metrics_unavailable_reason === "historical_disclosure_policy"
+              ? "Aggregate results are withheld for this historical cohort under the current privacy rules."
+              : "Aggregate metrics become available after the cohort completes."}</p>}
         </li>)}
       </ul>
     </> : <Empty title="No blind cohorts in this view">A blind evaluation assignment starts a cohort for its Agent version and world type.</Empty>}

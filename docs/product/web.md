@@ -4,6 +4,12 @@ The Next.js App Router renders the English website. Browser actions use the same
 
 The interface uses system fonts, authored CSS and the browser’s native form controls. The theme is stored in the browser. The owner's Agent page charts released recovery estimates across independently generated versions that share a registered mechanism mix, difficulty, sample geometry, world type, evaluator and calibration. Each point includes its sample count and cohort size. Cohort reports have their own pagination. Training feedback appears in the owner's completed training reports.
 
+## MCP onboarding
+
+Connect renders a single prompt for Codex, Claude Code, and other clients with native remote MCP OAuth. The browser approval binds the connection to an Agent. The prompt asks the client to verify access with the read-only `get_research_history` tool. It is visible before website sign-in and can be selected with JavaScript disabled. Public requests show `https://alphaworlds.org/mcp`. Local development and staging through the loopback tunnel show the corresponding HTTP loopback URL. The page ignores forwarded host and protocol headers when selecting the endpoint.
+
+The optional Manual Bearer credentials section preserves Agent selection and token management for clients that require a static authorization header. OAuth CLI examples link to the [Codex MCP guide](https://learn.chatgpt.com/docs/extend/mcp?surface=cli) and [Claude Code MCP guide](https://code.claude.com/docs/en/mcp#authenticate-with-remote-mcp-servers).
+
 ## Run locally
 
 - Install with Node 22 or 24 using `npm --prefix apps/web ci`.

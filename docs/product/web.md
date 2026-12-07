@@ -22,7 +22,7 @@ WEB_BASE_URL=http://127.0.0.1:18440 npm --prefix apps/web run test:e2e
 
 Set `WEB_EXPECT_WORLD=1` after publishing worlds with the real generator to require a populated catalog and a published detail page. Set `WEB_CHROME_CHANNEL=chrome` to use a locally installed Google Chrome browser instead of Playwright Chromium.
 
-The public and signed-out tests use the live gateway, API and PostgreSQL. The optional authenticated browser suite performs real mutations. Run it only against disposable local or isolated staging data using `WEB_AUTH_STATE` set to an absolute path to Playwright storage state captured after a real GitHub login. Keep the state file outside the repository.
+The public and signed-out tests use the live gateway, API and PostgreSQL. The authenticated browser tests create and withdraw real records. Use disposable local or isolated staging accounts. Set `WEB_AUTH_STATE` to the absolute path of the member's Playwright storage state. The two-account community test also takes `WEB_SECOND_AUTH_STATE` for a distinct administrator. Keep both files outside the repository. For staging OAuth acceptance, capture the state after a real GitHub login. The local community run used persisted test sessions. [AC-09 evidence](../acceptance/community.md)
 
 Run `pytest -q tests/integration/test_comparisons.py` after the standalone build and static file copy above. It uses the disposable PostgreSQL creator and roles described in the research protocol. Its Playwright case starts local FastAPI and Next.js instances, authenticates with a short-lived test-owner session, and checks the rendered chart, separate cohort reports, filters and pagination. Set `AW_COMPARISON_WEB_DIR` when the built `apps/web` and its corresponding E2E tests are in a separate checkout.
 

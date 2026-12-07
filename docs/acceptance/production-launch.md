@@ -46,3 +46,13 @@ In the first run Chrome passed the navigation test. Three Playwright API request
 生产源站和运维端外部网络分别于 13:59 和 14:00 通过公信 HTTPS 请求登录入口，均收到 GitHub 授权页的 302 跳转。两次均核对了回调地址 `https://alphaworlds.org/internal/auth/github/callback`、OAuth state 和 PKCE S256。源站还验证了登录流程使用的 Cookie 具备 Secure 与 HttpOnly 属性。
 
 真实浏览器回跳、Agent 凭据和退出登录的验收由 OAuth 负责人记录在 [GitHub 验收记录](github.md#production-ac-01)。
+
+## 2026-12-07 · 正式站原生 MCP 浏览器授权及 SEO
+
+15:11:24 UTC，生产准入 `b0628d54b67bb66aed8b40c8d37c39c6002e82a2`。API、worker 和 Web 直接复用[私有 staging 实测](staging.md)的 Linux AMD64 镜像。15:11:28 UTC，外部网络使用公信 HTTPS 确认数据库就绪版本为 `0008_mcp_oauth`。匿名 MCP 返回 401 并包含正式资源发现地址。授权服务器发布注册、授权、令牌和撤销端点，支持 PKCE S256。
+
+15:08:26 UTC 开始维护，只暂停项目入口与写入。新完整检查点 `20261207T150829Z` 在外置 SSD 核对了 218 项摘要，数据库、科研输入和对象索引可解密，并核对独立擦除日志。在隔离的 PostgreSQL 17 冷副本上，旧版 API/Web 及 MCP 按 0007 正常启动。0007 和 0008 分别在临时数据库执行了实际灾备隔离 SQL。迁移角色在副本通过后升级原生产库。冻结前、候选库与正式准入前的 33 张既有业务表摘要一致，保留 42 个世界、2 条分配、2 次提交、2 次评测及 2 个 Agent 版本。worker 复核了自身数据库角色、市场文件、数值环境与已冻结的科学证据。原库保留同一数据目录，15:12:00 UTC 完成临时副本清理。
+
+仅更新本项目的 Nginx 站点。维护和正式切换均使用平滑 reload，主进程保持运行。三个对照站的状态和证书保持一致，其他 40 个配置段与 15 份证书续期配置的指纹均通过核对。公网 HTTP 继续保留路径与查询并 308 转向 HTTPS，缺失的 HTTP-01 挑战路径返回 404。复核时生产定时备份与监控均处于活动状态，可用磁盘 2.85 GiB，可用内存 1.53 GiB；唯一告警为既有共享磁盘占用率超过 80%。
+
+在普通外部网络用爬虫 User-Agent 获取了五个公开页面。它们的 canonical、Open Graph 和 Twitter 元数据均指向正式站，首页包含 WebSite JSON-LD；站点地图列出的 URL 与五个公开页面完全对应，`llms.txt` 指向相同的公开入口。设置页和带 Agent 查询参数的 Connect 页面均返回 noindex。以上为 HTTP 输出实测，搜索引擎收录需由搜索引擎自身确认。

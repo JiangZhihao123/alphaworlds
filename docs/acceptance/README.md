@@ -2,7 +2,9 @@
 
 The private us-2 site is running `858e88fa`, schema `0007_blind_archives`, as of 2026-12-07 at 12:04 UTC. Its 84 worlds include twenty unreserved ordinary blind worlds of each type. All seven completed evaluations retained their scores across the release. [Staging deployment and restore](staging.md) · [Product release criteria](../AlphaWorlds_V0.1_SPEC.md)
 
-Production now has **42 ready worlds**. Controlled and Realistic each have one training world and twenty unreserved ordinary blind worlds. The 41 additions and the frozen calibration used 117.68 MiB of the approved 400 MiB in R2 Standard. The December incremental budget for this batch is US$0.05. Public HTTPS, GitHub sign-in and MCP still require live verification on the approved hostname `alphaworlds.org`. [R2 inventory and cost evidence](r2.md)
+Production now has **42 ready worlds**. Controlled and Realistic each have one training world and twenty unreserved ordinary blind worlds. The 41 additions and the frozen calibration used 117.68 MiB of the approved 400 MiB in R2 Standard. The December incremental budget for this batch is US$0.05. [R2 inventory and cost evidence](r2.md)
+
+Namecheap charged US$8.68 for one year of `alphaworlds.org`, including the US$0.20 ICANN fee. The registrar lists the domain as active through December 7, 2027, with domain privacy enabled and automatic renewal disabled. Public HTTPS, GitHub sign-in and MCP on this hostname still await verification. [Production launch evidence](production-launch.md)
 
 The deployed revision passed 228 tests with Python 3.12, PostgreSQL 16, separate database roles, Chrome and the licensed market archive. The twelve cases skipped on this host require the dedicated execution node and passed on that VM. The server and web images were built on an isolated Debian builder.
 

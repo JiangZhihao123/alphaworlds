@@ -116,13 +116,13 @@ test("signed-out account surfaces and same-origin credential boundary", async ({
   ]) {
     await page.goto(path);
     await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();
-    if (path === "/connect") await page.getByText("Manual Bearer credentials", { exact: true }).click();
+    if (path === "/connect") await page.getByText("Manage connections and manual credentials", { exact: true }).click();
     await expect(page.getByRole("link", { name: "Sign in with GitHub" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Sign in with GitHub" })).toHaveAttribute("href", "/internal/auth/github");
   }
 
   await page.goto("/connect");
-  await page.getByText("Manual Bearer credentials", { exact: true }).click();
+  await page.getByText("Manage connections and manual credentials", { exact: true }).click();
   const manual = page.locator("#client-config");
   await expect(manual.getByText(`${new URL(baseURL!).origin}/mcp`, { exact: true })).toBeVisible();
   await manual.getByText("Codex", { exact: true }).click();
@@ -166,6 +166,7 @@ test.describe("authenticated browser flows", () => {
     await expect(page.getByText("Copy this credential now and store it locally. It is shown once.")).toBeVisible();
     await page.getByRole("button", { name: "Hide credential" }).click();
     await expect(page.getByLabel("MCP credential")).toHaveCount(0);
+    await expect(page.getByText("Manual credential", { exact: true })).toBeVisible();
     page.once("dialog", (dialog) => dialog.accept());
     await page.getByRole("button", { name: "Revoke" }).click();
     await expect(page.getByText("Revoked", { exact: true })).toBeVisible();

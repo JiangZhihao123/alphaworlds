@@ -25,6 +25,7 @@ export type Version = {
 };
 export type Credential = {
   id: string;
+  oauth_client_name: string | null;
   scopes: string[];
   created_at: string;
   expires_at: string | null;

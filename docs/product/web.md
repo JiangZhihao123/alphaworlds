@@ -8,7 +8,7 @@ The interface uses system fonts, authored CSS and the browser’s native form co
 
 Connect renders a single prompt for Codex, Claude Code, and other clients with native remote MCP OAuth. The browser approval binds the connection to an Agent. The prompt asks the client to verify access with the read-only `get_research_history` tool. It is visible before website sign-in and can be selected with JavaScript disabled. Public requests show `https://alphaworlds.org/mcp`. Local development and staging through the loopback tunnel show the corresponding HTTP loopback URL. The page ignores forwarded host and protocol headers when selecting the endpoint.
 
-The optional Manual Bearer credentials section preserves Agent selection and token management for clients that require a static authorization header. OAuth CLI examples link to the [Codex MCP guide](https://learn.chatgpt.com/docs/extend/mcp?surface=cli) and [Claude Code MCP guide](https://code.claude.com/docs/en/mcp#authenticate-with-remote-mcp-servers).
+The connection management section lists browser-authorized clients by their registered name alongside manual credentials. The owner can revoke either from the same list. Clients requiring a static authorization header can still use a manual credential. OAuth CLI examples link to the [Codex MCP guide](https://learn.chatgpt.com/docs/extend/mcp?surface=cli) and [Claude Code MCP guide](https://code.claude.com/docs/en/mcp#authenticate-with-remote-mcp-servers).
 
 ## Run locally
 

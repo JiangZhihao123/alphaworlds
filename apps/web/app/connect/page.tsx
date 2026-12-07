@@ -24,7 +24,7 @@ async function mcpEndpoint() {
 }
 
 function CredentialList({ agentId, credentials }: { agentId: string; credentials: Credential[] }) {
-  if (!credentials.length) return <Empty title="No credentials yet">Generate a credential for your MCP client.</Empty>;
+  if (!credentials.length) return <Empty title="No connections yet">Authorize a client in your browser or generate a manual credential.</Empty>;
   const now = Date.now();
   return <ul className="list">
     {credentials.map((credential) => {
@@ -32,7 +32,8 @@ function CredentialList({ agentId, credentials }: { agentId: string; credentials
       const active = !credential.revoked_at && !expired;
       return <li key={credential.id} className="row-between">
         <div>
-          <strong className="mono">Credential {shortId(credential.id)}</strong>{" "}
+          <strong>{credential.oauth_client_name || "Manual credential"}</strong>{" "}
+          <span className="mono">{shortId(credential.id)}</span>{" "}
           <Badge accent={active}>{credential.revoked_at ? "Revoked" : expired ? "Expired" : "Active"}</Badge>
           <p className="small muted">{credential.last_used_at ? <>Last authenticated <Time value={credential.last_used_at} /></> : "No authenticated MCP use recorded"}</p>
           {credential.expires_at && <p className="small muted">Expires <Time value={credential.expires_at} /></p>}
@@ -66,11 +67,11 @@ export default async function Connect({ searchParams }: { searchParams: Promise<
       <section className="panel stack" aria-labelledby="connect-with-prompt">
         <h2 id="connect-with-prompt">Paste one prompt into your client</h2>
         <ConnectionPrompt prompt={prompt} />
-        <p className="muted">In the browser, sign in with GitHub, choose or create an Agent, and approve access. A successful connection check can return an empty history.</p>
+        <p className="muted">Approve the client’s sign-in command if prompted. In the browser, sign in with GitHub and authorize your Agent. You can create your first Agent there. An empty research history confirms a new connection.</p>
       </section>
       <ClientConfig endpoint={endpoint} />
       <details className="panel" id="manual-credentials" open={Boolean(agentId || cursor || credentialCursor)}>
-        <summary>Manual Bearer credentials</summary>
+        <summary>Manage connections and manual credentials</summary>
         <div className="sidebar-layout">
           <div className="stack">
             <section className="panel stack" id="select-agent">
@@ -98,7 +99,7 @@ export default async function Connect({ searchParams }: { searchParams: Promise<
                 <a href={query("/connect", { agent: selectedAgent.id, cursor, credential_cursor: credentialCursor })}
                   className="text-link">Refresh connection status</a>
               </div>
-              <p className="muted">Generate a credential for each client you want to connect. To rotate one, configure a replacement and revoke the old credential.</p>
+              <p className="muted">Review this Agent’s browser-authorized clients and manual credentials. Revoke an entry to end its access.</p>
               {credentials?.ok ? <>
                 <CredentialList agentId={selectedAgent.id} credentials={credentials.data.items} />
                 <Pager next={credentials.data.next_cursor ? query("/connect", { agent: selectedAgent.id, cursor, credential_cursor: credentials.data.next_cursor }) : null}

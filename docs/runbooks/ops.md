@@ -40,7 +40,7 @@ ssh -T us-2 'sudo -n /usr/local/libexec/alphaworlds-staging/install-market' < da
 2. 从 master 手动运行 `staging-images.yml`。它重新执行 CI，在 GitHub 托管 Linux 环境构建并检查 linux/amd64 server/web 镜像，写入提交 SHA，上传 1 天有效的私有镜像包。仅在已有 Actions 用量范围内运行。
 3. 在持有现有 SSH 权限的操作机运行 `infra/ops/deploy-from-ci ACTIONS_RUN_ID`。脚本核查私仓、工作流、分支、成功状态、提交标签、架构和 SHA-256，再通过 SSH 导入镜像。us-2 免构建；导入前要求两倍镜像展开尺寸加 2 GiB 可用盘，启动前要求剩余至少 2 GiB 磁盘和 1 GiB 可用内存。
 4. 应用脚本持有项目发布锁，制作加密备份，并持有备份/对象锁直到切换完成。它关闭原网关、容器和项目 PG，在单独 socket 启动 PGDATA 的冷副本，在副本上迁移。候选 API/Web 没有发布端口，数据目录只读，候选 worker 不启动。检查不匹配版本的待执行评测、两项健康检查、首页及未授权 MCP 的 401。通过后，持久记录正向切换决定，停候选、提升已测库、启动正式 API/Web；回环网关通过同一组 HTTP 测试后才启动 worker。运维校验读写失败时脚本以非零状态退出。
-5. 使用 `ssh -NT -L 127.0.0.1:18440:127.0.0.1:18440 us-2`，从操作机访问 `http://127.0.0.1:18440`。在此同源地址运行 Playwright、授权外部客户端、验证作用域与真实生成/评测。在项目宿主上可用以下命令创建一个小批次。检查 READY 与磁盘占用后再扩批。
+5. 操作机通过 SSH 访问 `http://127.0.0.1:18440`。项目 Mac 登录后由 LaunchAgent `local.alphaworlds.staging-site` 维护这个回环转发，连接中断后会重连。其他已授权操作机可以使用 `ssh -NT -L 127.0.0.1:18440:127.0.0.1:18440 us-2`。健康检查为 `/health/ready`。在同源地址运行 Playwright 和外部客户端验收。在项目宿主上可用以下命令创建小批次，确认 READY 数量与磁盘占用后再扩批。
 
 ```sh
 sudo -i

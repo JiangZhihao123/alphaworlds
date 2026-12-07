@@ -12,7 +12,7 @@ Namecheap charged US$8.68 for one year of `alphaworlds.org`, including the US$0.
 
 The initial public release passed 228 tests with Python 3.12, PostgreSQL 16, separate database roles, Chrome and the licensed market archive. For the browser-based MCP release, the integrated `c15b9aae` suite passed 245 tests. The twelve cases skipped on this host require the dedicated execution node and previously passed on that VM. After the final loopback-host isolation and grant metadata changes, all 27 affected tests passed on `b0628d54`, including both installed native clients and real Chrome. The server and web images were built on an isolated Debian builder. [Native OAuth tests](../protocol/mcp.md#deployment-and-compatibility-checks)
 
-GitHub Actions metered usage did not establish a remaining allowance for this private repository. This release used the local build and test evidence above. The repository retains its CI and image workflows for subsequent releases. [CI workflow](../../.github/workflows/ci.yml)
+This release used the local build and test evidence above. A documentation push inadvertently started hosted CI at 15:20:43 UTC. The workflow was cancelled after 47 seconds. The Ubuntu job ran for 43 seconds, and GitHub's run timing record returned zero billable milliseconds at the time of the check. The account's final charge is unverified. [Workflow run](https://github.com/JiangZhihao123/alphaworlds/actions/runs/47852900929) · [CI workflow](../../.github/workflows/ci.yml)
 
 | Criterion | Verified result | Remaining release evidence |
 | --- | --- | --- |

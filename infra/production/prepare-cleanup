@@ -1,0 +1,40 @@
+#!/bin/bash
+# Install the production instance only; shared template/unit files are left alone.
+set -euo pipefail
+umask 077
+[[ $EUID == 0 && $# == 1 ]]
+src=$1
+base=/srv/alphaworlds-production
+etc=/etc/alphaworlds-production
+bin=/usr/local/libexec/alphaworlds-production
+install -m 0644 "$src/cleanup-production.yml" "$etc/cleanup.yml"
+install -m 0755 "$src/cleanup-storage" "$bin/cleanup-storage"
+install -d -o 10001 -g 10001 -m 0700 "$base/cleanup"
+sed 's!ExecStart=.*!ExecStart=/usr/local/libexec/alphaworlds-production/cleanup-storage production!' \
+    "$src/systemd/alphaworlds-cleanup@.service" > /etc/systemd/system/alphaworlds-cleanup@production.service
+install -m 0644 "$src/systemd/alphaworlds-cleanup@.timer" /etc/systemd/system/alphaworlds-cleanup@production.timer
+chmod 0644 /etc/systemd/system/alphaworlds-cleanup@production.service
+python3 - <<'PY'
+import os
+import tempfile
+from pathlib import Path
+base = Path("/etc/alphaworlds-production")
+values = {}
+for service, partitions in (("app", ["PREDICTOR"]), ("worker", ["OBSERVATION", "PRIVATE"])):
+    allowed = {f"AW_R2_{p}_{k}" for p in partitions for k in ("ACCESS_KEY_ID","SECRET_ACCESS_KEY","BUCKET")}
+    allowed.add("AW_R2_ENDPOINT")
+    with (base / f"r2-{service}.env").open() as credentials:
+        for line in credentials:
+            key, sep, value = line.rstrip("\n").partition("=")
+            if sep and key in allowed:
+                if not value or (key in values and values[key] != value):
+                    raise ValueError("Invalid scoped credential configuration")
+                values[key] = value
+    if not allowed.issubset(values):
+        raise ValueError("Incomplete cleanup role")
+with tempfile.NamedTemporaryFile(dir=base, mode="w", delete=False) as result:
+    for key, value in values.items():
+        result.write(f"{key}={value}\n")
+os.replace(result.name, base / "cleanup-r2.env")
+PY
+systemctl daemon-reload

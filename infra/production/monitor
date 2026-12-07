@@ -1,0 +1,21 @@
+#!/bin/bash
+set -eu
+base=/srv/alphaworlds-production
+alerts=()
+disk=$(df -P "$base" | awk 'NR==2 {sub(/%/,"",$5); print $5}')
+if (( disk > 80 )); then alerts+=(disk_over_80pct); fi
+pg=(runuser -u awprodpg -- /usr/lib/postgresql/17/bin/psql -XAtq -v ON_ERROR_STOP=1 -h /run/alphaworlds-production-pg -p 18543 -d alphaworlds)
+if [[ $(PGOPTIONS='-c statement_timeout=4000' "${pg[@]}" -c 'SELECT 1') != 1 ]]; then alerts+=(postgres); fi
+if [[ -z $(find "$base/export/checkpoints" -mindepth 1 -maxdepth 1 -name '20??????T??????Z' -type d -mmin -1500 -print -quit) ]]; then alerts+=(checkpoint_over_25h); fi
+if [[ -e $base/status/admitted ]]; then
+    for endpoint in 18541/health/ready 18542/; do
+        curl -fsS --max-time 4 "http://127.0.0.1:$endpoint" -o /dev/null || alerts+=(http_health)
+    done
+    [[ $(docker inspect --format '{{.State.Running}}' alphaworlds-production-worker-1 2>/dev/null) == true ]] || alerts+=(worker)
+    [[ $(find "$base/export/checkpoints" -name scope -mmin -1500 -exec grep -lFx full {} + | head -1) ]] || alerts+=(full_backup_over_25h)
+fi
+result="${alerts[*]:-ok}"
+previous=$(cat "$base/status/monitor" 2>/dev/null || true)
+printf '%s\n' "$result" > "$base/status/monitor"
+if [[ $previous != "$result" ]]; then logger -t alphaworlds-production-monitor "alerts=$result disk=$disk%"; fi
+[[ $result == ok ]]

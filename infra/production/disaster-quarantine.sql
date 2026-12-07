@@ -1,0 +1,22 @@
+-- Offline recovery only. Credentials and uncertified historical releases cannot be reconstructed after the RPO.
+BEGIN;
+DELETE FROM web_sessions;
+UPDATE agent_credentials SET revoked_at=clock_timestamp() WHERE revoked_at IS NULL;
+UPDATE evaluation_batches SET release_certified=false, comparison_key=NULL WHERE status='open';
+-- Existing open cohorts pick their next enrolled member by status; blind_reserved fences only new draws.
+UPDATE worlds w SET status='retired'
+FROM batch_members m JOIN evaluation_batches b ON b.id=m.batch_id
+WHERE w.id=m.world_id AND w.mode='blind' AND w.status='ready' AND b.status='open'
+  AND NOT EXISTS (SELECT FROM assignments a WHERE a.batch_id=m.batch_id AND a.world_id=m.world_id);
+UPDATE worlds SET blind_reserved=true WHERE mode='blind' AND NOT blind_reserved;
+UPDATE comparison_draws SET consumed=true WHERE NOT consumed;
+DO $$ BEGIN
+ IF EXISTS (SELECT FROM worlds WHERE mode='blind' AND NOT blind_reserved)
+ OR EXISTS (SELECT FROM comparison_draws WHERE NOT consumed)
+ OR EXISTS (SELECT FROM web_sessions)
+ OR EXISTS (SELECT FROM agent_credentials WHERE revoked_at IS NULL)
+ OR EXISTS (SELECT FROM evaluation_batches WHERE status='open' AND (release_certified OR comparison_key IS NOT NULL))
+ OR EXISTS (SELECT FROM deletion_requests WHERE status='pending')
+ THEN RAISE EXCEPTION 'Unresolved privacy state'; END IF;
+END $$;
+COMMIT;

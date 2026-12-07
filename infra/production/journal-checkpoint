@@ -1,0 +1,16 @@
+#!/bin/bash
+# Caller holds backups/.lock. This standing encrypted baseline distinguishes an empty journal from a missing one.
+set -euo pipefail
+umask 077
+base=/srv/alphaworlds-production
+dest="$base/export/journal/baseline.gpg"
+if [[ ! -f $dest ]]; then
+    tmp=$(mktemp "$base/export/.pending/baseline.XXXXXXXX")
+    trap 'rm -f -- "$tmp"' EXIT
+    echo alphaworlds-production-erasure-v1 |
+        gpg --batch --no-options --no-tty --no-auto-key-locate --recipient-file /etc/alphaworlds-production/backup-recipient.gpg --encrypt > "$tmp"
+    chown root:awprodpull "$tmp"
+    chmod 0640 "$tmp"
+    mv -T "$tmp" "$dest"
+    sync -f "$base/export/journal"
+fi

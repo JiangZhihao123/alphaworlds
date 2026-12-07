@@ -247,6 +247,7 @@ class StoredWorld:
     observations: pl.DataFrame
     paths: list[pl.DataFrame]
     truth: dict
+    provenance: dict
 
 
 def read_world(world_id: UUID, ref: str) -> StoredWorld:
@@ -266,7 +267,21 @@ def read_world(world_id: UUID, ref: str) -> StoredWorld:
         if not hmac.compare_digest(expected, digest(value)):
             raise OSError("Test path failed verification")
         paths.append(pl.read_parquet(BytesIO(value)))
-    return StoredWorld(pl.read_parquet(BytesIO(public)), paths, index["truth"])
+    return StoredWorld(pl.read_parquet(BytesIO(public)), paths, index["truth"], index["provenance"])
+
+
+def save_calibration(document: dict) -> str:
+    body = json_bytes(document)
+    return _put("private", f"calibration/{digest(body)}.json", body, "application/json")
+
+
+def load_calibration(ref: str) -> dict:
+    if not re.fullmatch(r"[0-9a-f]{64}", ref):
+        raise ValueError("Invalid private calibration reference")
+    body = _read("private", f"calibration/{ref}.json")
+    if not hmac.compare_digest(digest(body), ref):
+        raise OSError("Calibration snapshot failed SHA-256 verification")
+    return json.loads(body)
 
 
 def store_report(evaluation_id: UUID, result: dict) -> str:

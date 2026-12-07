@@ -1,0 +1,454 @@
+"""Real PostgreSQL, storage, controlled worlds, scoring and browser sessions for AC-06/07/08."""
+
+import hashlib
+import json
+import os
+import secrets
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from uuid import UUID, uuid4
+
+import pytest
+from alembic import command
+from alembic.config import Config
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.engine import make_url
+
+from alphaworlds_core.feedback import training_feedback
+from alphaworlds_core.predictor import predict_expression
+from alphaworlds_core.scoring import EVALUATOR_VERSION, score_submission
+from alphaworlds_core.worlds import generate_controlled
+from aw_api import identity, research, research_queue as queue, storage
+from aw_api.db import get_engine
+from aw_api.errors import ServiceError
+from aw_api.research_models import canonical_json
+from aw_api.research_sql import query
+
+ROOT = Path(__file__).resolve().parents[2]
+ORIGIN = "https://research.alphaworlds.test"
+
+
+@pytest.fixture(scope="module")
+def research_db(tmp_path_factory):
+    """Only a newly-created database gets migrated or truncated. No deployment URL fallback."""
+    url = os.getenv("AW_RESEARCH_TEST_DATABASE_URL")
+    if not url:
+        pytest.skip("Set AW_RESEARCH_TEST_DATABASE_URL to a PostgreSQL test connection with CREATEDB.")
+    database = f"aw_research_test_{uuid4().hex}"
+    admin = create_engine(url, isolation_level="AUTOCOMMIT")
+    with admin.connect() as conn:
+        query(conn, f"CREATE DATABASE {database}")
+    pg_url = make_url(url).set(database=database)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("DATABASE_URL", pg_url.render_as_string(hide_password=False))
+        patch.setenv("AW_STORAGE", "filesystem")
+        patch.setenv("AW_ENV", "test")
+        patch.setenv("PUBLIC_BASE_URL", ORIGIN)
+        patch.setenv("AW_DOWNLOAD_SECRET", secrets.token_urlsafe(40))
+        for kind in ("OBSERVATION", "PRIVATE", "PREDICTOR"):
+            patch.setenv(f"AW_{kind}_DIR", str(tmp_path_factory.mktemp(kind.lower())))
+        get_engine.cache_clear()
+        try:
+            config = Config(str(ROOT / "alembic.ini"))
+            command.upgrade(config, "0002_research")
+            yield get_engine()
+        finally:
+            get_engine().dispose()
+            get_engine.cache_clear()
+            with admin.connect() as conn:
+                query(conn, f"DROP DATABASE {database} WITH (FORCE)")
+            admin.dispose()
+
+
+@pytest.fixture
+def db(research_db):
+    with research_db.begin() as conn:
+        query(conn, "TRUNCATE users,worlds,world_families,jobs,identity_rate_limits CASCADE")
+        query(conn, """
+            UPDATE research_controls SET paused=false,agent_concurrency=2,worker_concurrency=2,
+                requests_per_minute=1000,cohort_size=5
+        """)
+    return research_db
+
+
+def make_agent(db, *, public=False):
+    agent, version, user = uuid4(), uuid4(), uuid4()
+    with db.begin() as conn:
+        query(conn, """
+            INSERT INTO users(id,github_id,username,display_name) VALUES (:user,:github,'tester','Test researcher')
+        """, user=user, github=secrets.randbelow(2**62) + 1)
+        query(conn, """
+            INSERT INTO agents(id,owner_id,name,slug,visibility,auto_publish,current_version_id)
+            VALUES (:agent,:user,'Study',:slug,:visibility,:activity,:version)
+        """, agent=agent, user=user, slug=str(agent), visibility="public" if public else "private",
+              activity=public, version=version)
+        query(conn, """
+            INSERT INTO agent_versions(id,agent_id,change_summary) VALUES (:version,:agent,'Initial version')
+        """, version=version, agent=agent)
+    return agent, version, user
+
+
+def publish(db, mode, family="null"):
+    world_id = uuid4()
+    bundle = generate_controlled(world_id=world_id, seed=481, mode=mode, family=family,
+                                 target_ic=0.0 if family == "null" else 0.1,
+                                 n_bars=48, n_assets=1, test_bars=24, n_paths=3)
+    manifest, ref = storage.store_world(world_id, bundle)
+    # Unknown generator metadata, including nested metadata, cannot enter an application projection.
+    manifest["private_ref"] = "secret-index"
+    manifest["evaluation_rules"]["private_ref"] = "secret-index"
+    with db.begin() as conn:
+        queue.publish_world(conn, world_id=world_id, mode=mode, world_type="controlled",
+                            family_code=bundle.truth["mechanism_id"], generator_version=bundle.truth["generator_version"],
+                            manifest=manifest, bundle_ref=ref, rule_version=EVALUATOR_VERSION)
+    return world_id
+
+
+def world(agent, mode="training", **fields):
+    return research.call_tool(agent, "get_world", {"mode": mode, "request_id": str(uuid4()), **fields})
+
+
+def submit(agent, item, **changes):
+    payload = {"assignment_id": item["assignment_id"], "agent_version_id": item["agent_version_id"],
+               "decision": "not_found", "confidence_alpha": 0.2, "evidence": {}, "request_id": str(uuid4())}
+    return research.call_tool(agent, "submit_discovery", payload | changes)
+
+
+def expect(code, operation, *args, **kwargs):
+    with pytest.raises(ServiceError) as caught:
+        operation(*args, **kwargs)
+    assert caught.value.code == code
+    return caught.value
+
+
+def finish(job):
+    item = queue.get_job_input(job["id"], job["lease_token"])
+    saved = storage.read_world(item["world_id"], item["bundle_ref"])
+    scores = None
+    if item["predictor_hash"]:
+        predictor = storage.load_predictor(item["predictor_hash"])
+        assert predictor["kind"] == "expression"
+        scores = [predict_expression(predictor["expression"], storage.predictor_inputs(p)) for p in saved.paths]
+    raw = score_submission(paths=saved.paths, scores=scores, world_type=item["world_type"],
+                           has_target=saved.truth["has_signal"], decision=item["decision"],
+                           confidence_alpha=item["confidence_alpha"])
+    safe = training_feedback(mode="training", truth=saved.truth, result=raw) if item["mode"] == "training" else None
+    assert queue.finish_evaluation(job["id"], job["lease_token"], private_result=raw, training_feedback=safe,
+                                   report_ref=storage.store_report(item["evaluation_id"], raw))
+    return raw
+
+
+def expire(db, job):
+    with db.begin() as conn:
+        query(conn, "UPDATE jobs SET lease_until=clock_timestamp()-interval '1 second' WHERE id=:id", id=job["id"])
+
+
+def browser(db, user=None, admin=False):
+    app = FastAPI()
+    app.include_router(identity.router)
+    app.include_router(research.router)
+    app.include_router(storage.router)
+    client = TestClient(app, base_url=ORIGIN)
+    if user is None:
+        return client, {}
+    token = secrets.token_urlsafe(32)
+    with db.begin() as conn:
+        if admin:
+            query(conn, "UPDATE users SET role='admin' WHERE id=:id", id=user)
+        query(conn, """
+            INSERT INTO web_sessions(user_id,token_digest,expires_at) VALUES (:user,:hash,now()+interval '1 hour')
+        """, user=user, hash=hashlib.sha256(token.encode("ascii")).digest())
+    client.cookies.set("__Host-aw_session", token, domain="research.alphaworlds.test", path="/")
+    me = client.get("/internal/me").json()
+    assert me["user"]["id"] == str(user)
+    return client, {"Origin": ORIGIN, "X-CSRF-Token": me["csrf_token"]}
+
+
+def test_concurrent_replays_worker_restart_training_and_owner_report(db):
+    agent, version, owner = make_agent(db, public=True)
+    other, _, stranger = make_agent(db)
+    wid = publish(db, "training", family="linear")
+    key = str(uuid4())
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        assigned = list(pool.map(lambda _: world(agent, request_id=key), range(12)))
+    item = assigned[0]
+    assert {a["assignment_id"] for a in assigned} == {item["assignment_id"]}
+    expect("CONFLICT", world, agent, mode="blind", request_id=key)
+    assert str(wid) == item["world_id"]
+    assert "secret-index" not in json.dumps(item)
+    assert research.call_tool(agent, "get_world_schema", {"assignment_id": item["assignment_id"]})["schema_version"] == "1.0"
+    expect("NOT_FOUND", world, other, assignment_id=item["assignment_id"])
+    expect("NOT_READY", research.call_tool, agent, "get_feedback", {"assignment_id": item["assignment_id"]})
+
+    predictor = {"expression": {"op": "feature", "name": "feature_00"}, "kind": "expression"}
+    args = {"decision": "found", "confidence_alpha": 0.82, "predictor": predictor, "request_id": str(uuid4())}
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        submissions = list(pool.map(lambda _: submit(agent, item, **args), range(16)))
+    assert all(s == submissions[0] for s in submissions)
+    expect("CONFLICT", submit, agent, item, **(args | {"confidence_alpha": 0.81}))
+    expect("NOT_FOUND", submit, other, item)
+    ev = submissions[0]["evaluation_id"]
+    expect("NOT_FOUND", research.call_tool, other, "get_evaluation", {"evaluation_id": ev})
+
+    # The first worker exits entirely without finishing; a fresh process/pool can recover its record.
+    code = ("import json; from aw_api.research_queue import claim_job; "
+            "print(json.dumps(claim_job(job_type='evaluate'),default=str))")
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join([str(ROOT / "apps/server"),
+                                                         str(ROOT / "packages/alphaworlds-core/src")])}
+    process = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env, check=True,
+                             capture_output=True, text=True, timeout=30)
+    dead = json.loads(process.stdout)
+    assert queue.heartbeat(dead["id"], dead["lease_token"])
+    assert queue.claim_job() is None
+    expire(db, dead)
+    assert not queue.heartbeat(dead["id"], dead["lease_token"])
+    job = queue.claim_job()
+    assert str(job["id"]) == dead["id"] and str(job["lease_token"]) != dead["lease_token"] and job["attempts"] == 2
+    assert queue.get_job_input(dead["id"], dead["lease_token"]) is None
+    assert not queue.finish_evaluation(dead["id"], dead["lease_token"], private_result={}, training_feedback=None)
+    assert not queue.fail_job(dead["id"], dead["lease_token"], code="INTERNAL_RETRYABLE", retryable=True)
+    inputs = queue.get_job_input(job["id"], job["lease_token"])
+    assert inputs["predictor_hash"] == hashlib.sha256(canonical_json(predictor)).hexdigest()
+    assert storage.load_predictor(inputs["predictor_hash"]) == predictor
+    raw = finish(job)
+    assert not queue.finish_evaluation(job["id"], job["lease_token"], private_result={}, training_feedback=None)
+    feedback = research.call_tool(agent, "get_feedback", {"assignment_id": item["assignment_id"]})
+    assert feedback["ground_truth"]["family"] == "linear"
+    assert feedback["evaluation"]["metrics"] == raw["metrics"]
+    assert submit(agent, item, **args) == submissions[0]
+    expect("CONFLICT", submit, agent, item)
+    with db.connect() as conn:
+        assert [query(conn, f"SELECT count(*) FROM {table}").scalar_one() for table in
+                ("assignments", "submissions", "evaluations", "jobs", "training_reports", "posts")] == [1]*6
+    client, _ = browser(db, owner)
+    report_path = f"/internal/agents/{agent}/history/{item['assignment_id']}"
+    detail = client.get(report_path)
+    assert detail.status_code == 200 and detail.json()["feedback"] == feedback
+    assert detail.headers["cache-control"] == "no-store"
+    assert browser(db, stranger)[0].get(report_path).status_code == 404
+    assert browser(db)[0].get(report_path).status_code == 401
+    downloaded = client.get(item["download_url"])
+    assert downloaded.status_code == 200 and hashlib.sha256(downloaded.content).hexdigest() == item["manifest"]["sha256"]
+    with db.begin() as conn:
+        query(conn, "UPDATE worlds SET status='retired' WHERE id=:id", id=wid)
+    assert world(agent, assignment_id=item["assignment_id"])["world_id"] == str(wid)
+    expect("NO_WORLD_AVAILABLE", world, agent)
+
+
+def test_blind_cohort_seals_once_and_evolution_gets_disjoint_worlds(db):
+    agent, v1, owner = make_agent(db, public=True)
+    other, _, _ = make_agent(db)
+    initial = {publish(db, "blind") for _ in range(4)}
+    expect("NO_WORLD_AVAILABLE", world, agent, "blind")
+    initial.add(publish(db, "blind", "linear"))
+    items = [world(agent, "blind")]
+    extra = publish(db, "blind")
+    with db.begin() as c:
+        query(c, "UPDATE research_controls SET cohort_size=6")
+    items += [world(agent, "blind") for _ in range(4)]
+    batch = items[0]["batch_id"]
+    assert {i["batch_id"] for i in items} == {batch}
+    assert {UUID(i["world_id"]) for i in items} == initial
+    expect("NOT_READY", world, agent, "blind")
+    expect("NOT_FOUND", research.call_tool, other, "get_evaluation", {"batch_id": batch})
+    client, _ = browser(db, owner)
+    for n, item in enumerate(items):
+        ev = submit(agent, item)["evaluation_id"]
+        job = queue.claim_job()
+        # A feedback projection on blind is rejected, even for a current token.
+        worker_input = queue.get_job_input(job["id"], job["lease_token"])
+        core = {k: worker_input[k] for k in ("world_type", "evaluator_version", "decision", "confidence_alpha")}
+        with pytest.raises(ValueError, match="exclusively"):
+            queue.finish_evaluation(job["id"], job["lease_token"], private_result=core, training_feedback={})
+        finish(job)
+        individual = research.call_tool(agent, "get_evaluation", {"evaluation_id": ev})
+        assert individual["status"] == "completed" and individual["metrics"] is None
+        expect("TRUTH_UNAVAILABLE", research.call_tool, agent, "get_feedback", {"assignment_id": item["assignment_id"]})
+        group = research.call_tool(agent, "get_evaluation", {"batch_id": batch})
+        assert group["completed_count"] == n+1 and group["target_count"] == len(initial)
+        if n < 4:
+            assert group["metrics"] is None
+        report = client.get(f"/internal/agents/{agent}/history/{item['assignment_id']}").json()
+        assert report["metrics"] is None and report["feedback"] is None
+    assert group["metrics"]["n_worlds"] == 5 and group["status"] == "completed"
+    assert group["metrics"]["by_world_type"]["controlled"]["metrics"]["fpr"]["value"] is None
+    snapshot = group["metrics"]
+    assert all(k not in json.dumps(snapshot) for k in ("has_target", "private_ref", "row_id", "paths", "oracle"))
+    with db.connect() as c:
+        assert query(c, "SELECT count(*) FROM posts").scalar_one() == 1
+        assert query(c, "SELECT count(*) FROM training_reports").scalar_one() == 0
+        assert query(c, "SELECT count(*) FROM private.evaluation_results").scalar_one() == 5
+    # The local research change is self-reported. A version event and a new cohort cannot reuse v1 worlds.
+    request = {"parent_version_id": str(v1), "change_summary": "Added a held-out walk-forward check",
+               "config_hash": hashlib.sha256(b"rolling-window=32").hexdigest(), "request_id": str(uuid4())}
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        versions = list(pool.map(lambda _: research.call_tool(agent, "record_evolution", request), range(5)))
+    assert all(v == versions[0] for v in versions)
+    v2 = versions[0]["agent_version_id"]
+    expect("CONFLICT", research.call_tool, agent, "record_evolution", request | {"config_hash": "different"})
+    expect("NOT_FOUND", research.call_tool, other, "record_evolution", request)
+    expect("NO_WORLD_AVAILABLE", world, agent, "blind", agent_version_id=v2)
+    fresh = {extra} | {publish(db, "blind") for _ in range(5)}
+    new = [world(agent, "blind") for _ in range(6)]
+    assert {UUID(i["world_id"]) for i in new} == fresh
+    assert all(i["agent_version_id"] == v2 and i["batch_id"] != batch for i in new)
+    assert research.call_tool(agent, "get_evaluation", {"batch_id": batch})["metrics"] == snapshot
+    hist = research.call_tool(agent, "get_research_history", {"agent_version_id": str(v1), "limit": 2})
+    assert len(hist["assignments"]) == 2 and hist["next_cursor"]
+    assert hist["batches"][0]["comparison_key"] is None
+    more = research.call_tool(agent, "get_research_history", {"agent_version_id": str(v1), "limit": 2,
+                                                                "cursor": hist["next_cursor"]})
+    assert {i["assignment_id"] for i in hist["assignments"]}.isdisjoint(i["assignment_id"] for i in more["assignments"])
+    assert next(v for v in hist["versions"] if v["id"] == v2)["parent_id"] == str(v1)
+    expect("VALIDATION_ERROR", research.call_tool, other, "get_research_history", {"cursor": hist["next_cursor"]})
+
+
+def test_finite_infrastructure_retries_invalid_revision_and_admin_controls(db):
+    agent, _, owner = make_agent(db)
+    _, _, admin_id = make_agent(db)
+    operator, csrf = browser(db, admin_id, admin=True)
+    member, user_csrf = browser(db, owner)
+    assert operator.get("/internal/admin/status").json()["budget"]["agent_concurrency"] == 2
+    assert member.get("/internal/admin/jobs").status_code == 403
+    body = {"world_type": "controlled", "mode": "training"}
+    assert operator.post("/internal/admin/generate", json=body).status_code == 403
+    assert operator.post("/internal/admin/generate", json=body, headers=csrf | {"Origin": "https://other.test"}).status_code == 403
+    assert member.patch("/internal/admin/budget", json={"paused": True}, headers=user_csrf).status_code == 403
+    publish(db, "training")
+    item = world(agent)
+    r1 = submit(agent, item)
+    for attempt in range(1, 5):
+        job = queue.claim_job()
+        assert job["attempts"] == attempt and str(job["target_id"]) == r1["evaluation_id"]
+        assert queue.fail_job(job["id"], job["lease_token"], code="INTERNAL_RETRYABLE", retryable=True)
+        assert queue.claim_job() is None
+        status = research.call_tool(agent, "get_evaluation", {"evaluation_id": r1["evaluation_id"]})
+        assert status["status"] == ("retry_wait" if attempt < 4 else "failed")
+        assert status["metrics"] is None and status["error"]["code"] == "INTERNAL_RETRYABLE"
+        expect("NOT_READY", research.call_tool, agent, "get_feedback", {"assignment_id": item["assignment_id"]})
+        expect("CONFLICT", submit, agent, item)
+        if attempt < 4:
+            with db.begin() as c:
+                wait = query(c, "SELECT next_run_at-updated_at FROM jobs WHERE id=:id", id=job["id"]).scalar_one()
+                assert wait.total_seconds() == pytest.approx(5 * 2**(attempt-1), abs=.01)
+                query(c, "UPDATE jobs SET next_run_at=clock_timestamp() WHERE id=:id", id=job["id"])
+    retry = f"/internal/admin/jobs/{job['id']}/retry"
+    assert operator.patch("/internal/admin/budget", json={"paused": True}, headers=csrf).json()["paused"]
+    assert operator.post(retry, json={}, headers=csrf).status_code == 429
+    assert world(agent, assignment_id=item["assignment_id"])["world_id"] == item["world_id"]
+    assert operator.patch("/internal/admin/budget", json={"paused": False}, headers=csrf).status_code == 200
+    assert operator.post(retry, json={}, headers=csrf).json()["status"] == "queued"
+    assert operator.post(retry, json={}, headers=csrf).status_code == 409
+    resumed = queue.claim_job()
+    assert resumed["id"] == job["id"] and resumed["attempts"] == 1
+    assert queue.fail_job(resumed["id"], resumed["lease_token"], code="INVALID_SUBMISSION", retryable=False)
+    assert operator.post(retry, json={}, headers=csrf).status_code == 409
+    assert research.call_tool(agent, "get_evaluation", {"evaluation_id": r1["evaluation_id"]})["status"] == "invalid"
+
+    account_path = f"/internal/admin/accounts/{owner}/budget"
+    assert operator.patch(account_path, json={"paused": True}, headers=csrf).status_code == 200
+    expect("RATE_LIMITED", submit, agent, item)
+    operator.patch(account_path, json={"paused": False}, headers=csrf).raise_for_status()
+    r2 = submit(agent, item)
+    assert r2["submission_id"] != r1["submission_id"]
+    operator.patch(account_path, json={"paused": True}, headers=csrf).raise_for_status()
+    assert queue.claim_job() is None
+    operator.patch(account_path, json={"paused": False}, headers=csrf).raise_for_status()
+    finish(queue.claim_job())
+    expect("CONFLICT", submit, agent, item)
+    with db.connect() as c:
+        assert list(query(c, "SELECT revision FROM submissions ORDER BY revision").scalars()) == [1, 2]
+        assert query(c, "SELECT count(*) FROM private.evaluation_results").scalar_one() == 1
+        assert query(c, "SELECT count(*) FROM posts").scalar_one() == 0
+        assert query(c, "SELECT count(*) FROM audit_events WHERE action='research.retry'").scalar_one() == 1
+
+
+def test_skip_locked_capacity_seed_recovery_and_fenced_world_publication(db):
+    _, _, admin_id = make_agent(db)
+    site, auth = browser(db, admin_id, admin=True)
+    ids = site.post("/internal/admin/generate", json={"world_type": "controlled", "mode": "training", "count": 3},
+                    headers=auth).json()["job_ids"]
+    assert len(ids) == 3 and len(set(ids)) == 3
+    with db.begin() as c:
+        first = query(c, """
+            SELECT id FROM jobs ORDER BY next_run_at,created_at,id LIMIT 1 FOR UPDATE
+        """).scalar_one()
+        job = queue.claim_job(job_type="generate")
+        assert job and job["id"] != first
+    with ThreadPoolExecutor(max_workers=4) as p:
+        claimed = [j for j in p.map(lambda _: queue.claim_job(), range(4)) if j]
+    assert len(claimed) == 1 and claimed[0]["id"] != job["id"]
+    assert queue.claim_job() is None
+    item = queue.get_job_input(job["id"], job["lease_token"])
+    assert item["type"] == "generate"
+    expire(db, job)
+    # Lock the other still-queued job to choose the recovered job explicitly.
+    with db.begin() as c:
+        query(c, "SELECT id FROM jobs WHERE status='queued' FOR UPDATE").all()
+        replacement = queue.claim_job()
+    assert replacement["id"] == job["id"] and replacement["attempts"] == 2
+    recovered = queue.get_job_input(replacement["id"], replacement["lease_token"])
+    assert recovered == item
+    bundle = generate_controlled(world_id=item["world_id"], seed=item["seed"], mode="training", family="null",
+                                 target_ic=0.0, n_bars=48, test_bars=24)
+    manifest, ref = storage.store_world(item["world_id"], bundle)
+    args = dict(family_code=bundle.truth["mechanism_id"], generator_version=bundle.truth["generator_version"],
+                manifest=manifest, bundle_ref=ref, rule_version=EVALUATOR_VERSION)
+    assert not queue.finish_generation(job["id"], job["lease_token"], **args)
+    assert queue.finish_generation(replacement["id"], replacement["lease_token"], **args)
+    assert not queue.finish_generation(replacement["id"], replacement["lease_token"], **args)
+    assert site.get(f"/internal/worlds/{item['world_id']}").json()["status"] == "ready"
+    other = claimed[0]
+    assert queue.fail_job(other["id"], other["lease_token"], code="GENERATION_REJECTED", retryable=False)
+    assert site.get(f"/internal/worlds/{other['target_id']}").status_code == 404
+    assert site.get("/internal/admin/jobs?status=failed").json()["items"][0]["id"] == str(other["id"])
+    assert site.get("/internal/admin/status").json()["queue"]["failed"] == 1
+    retry = site.post(f"/internal/admin/jobs/{other['id']}/retry", json={}, headers=auth)
+    assert retry.json()["status"] == "queued"
+
+
+def test_agent_eligibility_rate_bounds_credentials_and_frozen_python_content(db):
+    agent, version, owner = make_agent(db)
+    other, wrong_version, stranger = make_agent(db)
+    _, _, admin_id = make_agent(db)
+    site, auth = browser(db, admin_id, admin=True)
+    site.patch("/internal/admin/budget", json={"agent_concurrency": 1}, headers=auth).raise_for_status()
+    first, second = publish(db, "training"), publish(db, "training")
+    with db.begin() as c:
+        query(c, "UPDATE worlds SET status='retired' WHERE id=:id", id=first)
+    item = world(agent)
+    assert item["world_id"] == str(second)
+    expect("NO_WORLD_AVAILABLE", world, agent)
+    expect("NOT_FOUND", world, agent, agent_version_id=str(wrong_version))
+    expect("CONFLICT", submit, agent, item, agent_version_id=str(wrong_version))
+    source = "# π\ndef predict(history):\n    return history\n"
+    predictor = {"kind": "python", "source": source}
+    expect("VALIDATION_ERROR", submit, agent, item, decision="found")
+    expect("VALIDATION_ERROR", submit, agent, item, confidence_alpha=True)
+    expect("VALIDATION_ERROR", submit, agent, item, evidence={"x": "z" * (16*1024)})
+    expect("VALIDATION_ERROR", submit, agent, item, predictor={"kind": "python", "source": "π" * 131073})
+    r = submit(agent, item, decision="found", predictor=predictor)
+    with db.begin() as c:
+        checksum = query(c, "SELECT predictor_hash FROM submissions WHERE id=:id", id=r["submission_id"]).scalar_one()
+    assert storage.load_predictor(checksum) == predictor
+    assert checksum == hashlib.sha256(canonical_json(predictor)).hexdigest()
+    publish(db, "training")
+    fresh = world(agent)
+    expect("RATE_LIMITED", submit, agent, fresh)
+    # A quarantined account cannot start a queued evaluation.
+    with db.begin() as c:
+        query(c, "UPDATE users SET status='banned' WHERE id=:id", id=owner)
+    assert queue.claim_job() is None
+    expect("NOT_FOUND", research.call_tool, agent, "get_research_history", {})
+    assert site.get("/internal/worlds").json()["items"]
+    assert site.get("/internal/agents/" + str(other) + "/history").status_code == 404
+
+    site.patch("/internal/admin/budget", json={"requests_per_minute": 1}, headers=auth).raise_for_status()
+    research.call_tool(other, "get_research_history", {})
+    err = expect("RATE_LIMITED", research.call_tool, other, "get_research_history", {})
+    assert 1 <= err.retry_after_seconds <= 60
+    assert browser(db, stranger)[0].get(f"/internal/agents/{other}/history").status_code == 200

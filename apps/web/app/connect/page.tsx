@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
-import { publicMetadata } from "@/lib/discovery";
+import { publicMetadata, siteOrigin } from "@/lib/discovery";
 import Link from "next/link";
 import { ActionForm, MintCredential } from "@/components/action-form";
 import { ClientConfig, ManualClientConfig } from "@/components/client-config";
@@ -20,7 +20,7 @@ async function mcpEndpoint() {
   const host = (await headers()).get("host") ?? "";
   const loopback = /^(localhost|127\.0\.0\.1|\[::1\])(?::([1-9]\d{0,4}))?$/.exec(host);
   if (loopback && Number(loopback[2] ?? 80) <= 65535) return `http://${loopback[0]}/mcp`;
-  return "https://alphaworlds.org/mcp";
+  return `${siteOrigin}/mcp`;
 }
 
 function CredentialList({ agentId, credentials }: { agentId: string; credentials: Credential[] }) {

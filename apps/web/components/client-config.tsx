@@ -14,7 +14,7 @@ export function ClientConfig({ endpoint }: { endpoint: string }) {
     </details>
     <details>
       <summary>Other MCP clients</summary>
-      <p>In your client’s MCP settings, add <code>{endpoint}</code> as a Streamable HTTP server and use its browser sign-in.</p>
+      <p>Add <code>{endpoint}</code> as a Streamable HTTP server. Browser sign-in supports native clients that register dynamically, use PKCE (S256), and receive the browser callback on localhost at <code>/callback</code> or <code>/callback/&lt;id&gt;</code>. For a hosted client or a different callback, use a <a href="#select-agent">manual Bearer credential</a> if your client supports it.</p>
     </details>
   </section>;
 }

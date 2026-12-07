@@ -1,6 +1,7 @@
 """Fixed blind cohort projection. Inputs are trusted private scorer reports."""
 
 import re
+from collections import defaultdict
 
 from .scoring_contracts import (
     EVALUATOR_VERSION,
@@ -18,10 +19,19 @@ def _hidden(reason: str = "insufficient_cohort_support") -> dict:
 
 
 def _release(m: dict, count: int) -> dict:
+    interval = None
+    if m["ci95"] is not None:
+        lo, hi = m["ci95"]
+        lower, upper = round(lo, 3), round(hi, 3)
+        # Round outwards to preserve the stated interval's coverage.
+        interval = [
+            round(lower - 0.001, 3) if lower > lo else lower,
+            round(upper + 0.001, 3) if upper < hi else upper,
+        ]
     return {
         "value": round(m["value"], 3),
         "n_worlds": count,
-        "ci95": [round(v, 3) for v in m["ci95"]],
+        "ci95": interval,
         "reason": None,
     }
 
@@ -30,44 +40,45 @@ def _supported(n: int, total: int) -> bool:
     return n >= MIN_BLIND_SUPPORT and (n == total or total - n >= MIN_BLIND_SUPPORT)
 
 
-def _cohort(group: list[dict], kind: str, calibrated: bool) -> dict:
+def _joint_support(group: list[dict], kind: str, calibrated: bool, qualified_only: bool) -> bool:
+    # Membership classes come from the frozen design, including possible
+    # classes with zero observed members. Use one gate for all truth metrics.
+    classes = 3 if kind == "controlled" and calibrated and not qualified_only else 2
+    cells = defaultdict(lambda: [0] * classes)
+    available = _COMMON + (("paired_background_ic",) if kind == "realistic" else ())
+    for r in group:
+        signature = (
+            r["decision"],
+            r["predictor_state"],
+            tuple(r["metrics"][k]["value"] is not None for k in available),
+        )
+        label = int(r["has_target"])
+        if label and classes == 3 and r["detectable_target"] is None:
+            label = 2
+        cells[signature][label] += 1
+    return bool(cells) and all(min(counts) >= MIN_BLIND_SUPPORT for counts in cells.values())
+
+
+def _cohort(group: list[dict], kind: str, calibrated: bool, qualified_only: bool) -> dict:
     total = len(group)
     positive = [r for r in group if r["has_target"]]
     negative = [r for r in group if not r["has_target"]]
-    labels_supported = min(len(positive), len(negative)) >= MIN_BLIND_SUPPORT
-
-    def safe_split(selected) -> bool:
-        count = sum(selected(r) for r in group)
-        if count in (0, total):
-            return True
-        for label in (positive, negative):
-            n = sum(selected(r) for r in label)
-            if min(n, len(label) - n) < MIN_BLIND_SUPPORT:
-                return False
-        return True
-
-    # Selection (including a single intentionally flat or omitted predictor)
-    # is known to the participant. Suppress both possible label placements.
-    variable_split = safe_split(lambda r: r["has_variable_scores"])
-    declaration_split = safe_split(lambda r: r["decision"] == "found")
+    truth_supported = _joint_support(group, kind, calibrated, qualified_only)
 
     def mean(records: list[dict], key: str, *, conditioned: bool = False) -> dict:
-        if conditioned and (not labels_supported or (key != "brier_score" and not variable_split)):
+        if conditioned and not truth_supported:
             return _hidden()
         values = [r["brier_score"] if key == "brier_score" else r["metrics"][key] for r in records]
         valid = [m for m in values if m["value"] is not None]
         if not (_supported(len(valid), len(records)) and _supported(len(valid), total)):
             return _hidden()
-        return _release(macro(valid, unit="worlds", require_complete=True), len(valid))
+        return _release(macro(valid, unit="worlds", require_complete=True, metric_name=key), len(valid))
 
-    def rate(records: list[dict], successes: int) -> dict:
-        if not labels_supported or not _supported(len(records), total):
+    def rate(records: list[dict], successes: int, *, declarations: bool = False) -> dict:
+        if not truth_supported or not _supported(len(records), total):
             return _hidden()
-        if 0 < successes < len(records) and min(successes, len(records) - successes) < MIN_BLIND_SUPPORT:
-            return _hidden()
-        # The agent knows who declared found. Publishing an extreme or small
-        # declaration-by-label cell can identify a particular assignment.
-        if not declaration_split:
+        public_determines_rate = declarations and len({r["decision"] == "found" for r in group}) == 1
+        if not public_determines_rate and min(successes, len(records) - successes) < MIN_BLIND_SUPPORT:
             return _hidden()
         return _release(binomial_rate(successes, len(records)), len(records))
 
@@ -75,10 +86,13 @@ def _cohort(group: list[dict], kind: str, calibrated: bool) -> dict:
     prefix = "" if kind == "controlled" else "injected_"
     for key in ("recovery_pearson", "recovery_spearman"):
         metrics[prefix + key] = mean(positive, key, conditioned=True)
-    on_negative = rate(negative, sum(r["decision"] == "found" for r in negative))
+    on_negative = rate(negative, sum(r["decision"] == "found" for r in negative), declarations=True)
     if kind == "realistic":
-        metrics["paired_background_ic"] = mean(group, "paired_background_ic")
+        metrics["paired_background_ic"] = mean(group, "paired_background_ic", conditioned=True)
         metrics["uninjected_claim_rate"] = on_negative
+        metrics["injected_claim_rate"] = rate(
+            positive, sum(r["decision"] == "found" for r in positive), declarations=True
+        )
     else:
         # A chosen vector of probabilities can encode individual hidden labels
         # into one Brier average. A common probability removes those weights.
@@ -94,14 +108,11 @@ def _cohort(group: list[dict], kind: str, calibrated: bool) -> dict:
         if calibrated:
             eligible = [r for r in positive if r["detectable_target"] is True]
             successes = sum(r["confirmed_discovery"] is True for r in eligible)
-            evidence_supported = variable_split and _supported(len(eligible), len(positive))
-            metrics["tpr"] = rate(eligible, successes) if evidence_supported else _hidden()
-            metrics["miss_rate"] = (
-                rate(eligible, len(eligible) - successes) if evidence_supported else _hidden()
-            )
+            metrics["tpr"] = rate(eligible, successes)
+            metrics["miss_rate"] = rate(eligible, len(eligible) - successes)
             claims = [r for r in group if r["decision"] == "found"]
-            unknown = any(r["has_target"] and r["detectable_target"] is None for r in claims)
-            metrics["precision"] = _hidden() if unknown or not evidence_supported else rate(claims, successes)
+            # Its release cannot depend on whether any weak claimant happened to occur.
+            metrics["precision"] = rate(claims, successes) if qualified_only else _hidden()
         else:
             for key in ("tpr", "miss_rate", "precision"):
                 metrics[key] = _hidden("uncalibrated")
@@ -126,6 +137,7 @@ def aggregate_results(results: list[dict]) -> dict:
             or r["calibration_version"] != version
             or r["calibration_status"] != status
             or r["world_type"] not in ("controlled", "realistic")
+            or r["qualified_only"] != first["qualified_only"]
             or r["economics"]["bars_per_year"] != first["economics"]["bars_per_year"]
             or r["economics"]["per_side_cost_bps"] != first["economics"]["per_side_cost_bps"]
         ):
@@ -137,7 +149,12 @@ def aggregate_results(results: list[dict]) -> dict:
         "calibration_status": status,
         "n_worlds": len(results),
         "by_world_type": {
-            kind: _cohort([r for r in results if r["world_type"] == kind], kind, status == "calibrated")
+            kind: _cohort(
+                [r for r in results if r["world_type"] == kind],
+                kind,
+                status == "calibrated",
+                first["qualified_only"],
+            )
             for kind in ("controlled", "realistic")
         },
     }

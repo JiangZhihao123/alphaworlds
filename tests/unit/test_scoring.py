@@ -88,7 +88,8 @@ def test_ac05_oracle_equivalent_partial_reverse_random_constant_on_preregistered
     assert value(reports["oracle"], "amplitude_rmse") == 0
     assert value(reports["equivalent"], "amplitude_rmse") > 0.05
     assert reports["constant"]["metrics"]["recovery_pearson"]["reason"] == "constant_score"
-    assert reports["partial"]["metrics"]["recovery_pearson"]["ci95"] is not None
+    assert reports["partial"]["metrics"]["recovery_pearson"]["ci95"] is None
+    assert reports["partial"]["metrics"]["recovery_pearson"]["ci_reason"] == "fewer_than_30_independent_units"
 
 
 def test_macro_is_equal_path_weighted_and_does_not_hide_missing_paths():
@@ -96,7 +97,7 @@ def test_macro_is_equal_path_weighted_and_does_not_hide_missing_paths():
     arrays = [paths[0]["oracle"], paths[1]["oracle"], -paths[2]["oracle"]]
     report = evaluate(paths, arrays)
     assert value(report, "recovery_pearson") == pytest.approx(1 / 3)
-    assert report["metrics"]["recovery_pearson"]["ci95"] == pytest.approx([-1, 1])
+    assert report["metrics"]["recovery_pearson"]["ci95"] is None
     arrays[1] = np.zeros(8)
     m = evaluate(paths, arrays)["metrics"]["recovery_pearson"]
     assert m["value"] is None and m["reason"] == "incomplete_coverage"
@@ -269,7 +270,7 @@ def test_fixed_cohort_rates_privacy_and_world_level_weighting():
     )
     for single in (0, -1):
         minority = cohort.copy()
-        minority[single] = dict(minority[single], has_variable_scores=False)
+        minority[single] = dict(minority[single], predictor_state="partly_constant")
         statistic = aggregate_results(minority)["by_world_type"]["controlled"]["metrics"]["recovery_pearson"]
         assert statistic == {
             "value": None,
@@ -306,3 +307,45 @@ def test_private_reliability_bins_and_training_reveal():
     bad["family"] = "null"
     with pytest.raises(ScoringDataError):
         training_feedback(mode="training", truth=bad, result=result)
+
+
+def test_joint_blind_release_hides_the_single_scored_abstainer_in_both_truth_placements():
+    answers = []
+    for lone_positive in (20, 21):
+        positives = {*range(10), *range(22, 31), lone_positive}
+        cohort = []
+        for i in range(40):
+            x = np.arange(8, dtype=float)
+            label = i in positives
+            p = panel(x if label else np.zeros_like(x), x / 100, prefix=str(i))
+            d = "found" if i < 20 else "insufficient_evidence"
+            cohort.append(evaluate([p], [x] if i <= 20 else None, has_target=label, decision=d))
+        answers.append(aggregate_results(cohort))
+    assert answers[0] == answers[1]
+    metrics = answers[0]["by_world_type"]["controlled"]["metrics"]
+    for k in ("fpr", "recovery_pearson", "recovery_spearman", "brier_score"):
+        assert metrics[k] == {
+            "value": None,
+            "n_worlds": None,
+            "ci95": None,
+            "reason": "insufficient_cohort_support",
+        }
+    assert metrics["return_ic"]["n_worlds"] == 21 and metrics["return_ic"]["ci95"] is None
+
+
+def test_realistic_injected_declarations_remain_distinct_from_background_claims():
+    x = np.arange(8.0)
+    bg = np.array([1.0, 2.0, 0.0, 4.0, 3.0, 6.0, 5.0, 7.0])
+    results = []
+    for found_positive in (5, 15):
+        reports = []
+        for i in range(40):
+            injected = i < 20
+            oracle = x if injected else np.zeros_like(x)
+            p = panel(oracle, bg + oracle, prefix=str(i), background_return=bg)
+            decision = "found" if i < found_positive or 20 <= i < 30 else "not_found"
+            reports.append(evaluate([p], [x], world_type="realistic", has_target=injected, decision=decision))
+        results.append(aggregate_results(reports)["by_world_type"]["realistic"]["metrics"])
+    assert [m["injected_claim_rate"]["value"] for m in results] == [0.25, 0.75]
+    assert [m["uninjected_claim_rate"]["value"] for m in results] == [0.5, 0.5]
+    assert all("fpr" not in m for m in results)

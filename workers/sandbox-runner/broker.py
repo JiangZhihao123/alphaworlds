@@ -154,7 +154,11 @@ def unit_status(proc):
                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout.strip()
     if reason in (b"oom-kill", b"timeout") or code in (72, 137, 153):
         return 72
-    return 65 if code == 65 else 75
+    # The pinned runsc CLI returns 128 for its own command failure and passes
+    # program exit statuses through. Host/unit failures retain retryable status.
+    if reason == b"exit-code" and code != 128:
+        return 65
+    return 75
 
 
 def execute(digest):

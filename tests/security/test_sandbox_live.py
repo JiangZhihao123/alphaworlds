@@ -78,6 +78,7 @@ def predict(history):
 
 @pytest.mark.parametrize(("source", "code"), [
     ("def invalid(", "INVALID_SUBMISSION"),
+    ("import os\ndef predict(h): os._exit(7)", "INVALID_SUBMISSION"),
     ("import polars as pl\ndef predict(h): return h.select('row_id',pl.lit(float('nan')).alias('score'))",
      "INVALID_SUBMISSION"),
     ("import polars as pl\ndef predict(h): return h.select(pl.lit('unknown').alias('row_id'),"

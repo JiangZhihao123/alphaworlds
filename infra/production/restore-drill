@@ -45,5 +45,9 @@ if [[ $1 == --disaster ]]; then
     closed=$("${pg[@]}" -c "SELECT (SELECT count(*) FROM worlds WHERE mode='blind' AND NOT blind_reserved)||' worlds, '||(SELECT count(*) FROM comparison_draws WHERE NOT consumed)||' draws'")
     # Require the actual global reservation schema. A missing migration aborts the disaster drill.
     "${pg[@]}" -f "$here/disaster-quarantine.sql"
+    # This mode consumes only the unlocked intake copy. The retained vault and independent journal stay encrypted.
+    rm -- "$input/database.dump"
+    rm -r -- "$input/journal"
+    [[ ! -e $input/archive && ! -e $input/database.dump && ! -e $input/journal ]]
     echo "Replayed independent journal; quarantined $closed; no pending requests or reusable restored blind inventory"
 fi

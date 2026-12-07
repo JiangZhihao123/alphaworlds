@@ -63,27 +63,34 @@ for sealed in journal.glob("*.gpg"):
     target = out / "journal" / sealed.stem
     target.write_bytes(raw)
     target.chmod(0o600)
+# Archived contents are inert until the restored database identifies its reachable keys.
+(out / "archive").mkdir(mode=0o700)
 for partition in ("observations", "predictors", "private"):
-    (out / partition).mkdir(mode=0o700)
+    (out / "archive" / partition).mkdir(mode=0o700)
 count = 0
 if scope == "full":
     inventory = json.loads(subprocess.check_output([*decrypt, checkpoint / "inventory.gpg"]))
     for entry in inventory:
-        partition, key, identity, sha = (entry[k] for k in ("partition", "key", "id", "sha256"))
+        partition, key, sha = (entry[k] for k in ("partition", "key", "sha256"))
         if partition not in ("observations", "predictors", "private") or any(p in ("", ".", "..") for p in key.split("/")):
             raise ValueError("Unsafe object destination")
-        version = hashlib.sha256(json.dumps(["alphaworlds-prod-" + partition, key, entry["tag"], entry["size"]]).encode()).hexdigest()
-        if identity != version or not re.fullmatch(r"[a-f0-9]{64}", sha):
-            raise ValueError("Invalid object reference")
-        dest = out / partition / key
+        if not re.fullmatch(r"[a-f0-9]{64}", sha):
+            raise ValueError("Invalid object checksum")
+        name = sha + ".gpg"
+        if "tag" in entry:  # Checkpoints made before DB-directed collection.
+            identity = hashlib.sha256(json.dumps(["alphaworlds-prod-" + partition, key, entry["tag"], entry["size"]]).encode()).hexdigest()
+            if identity != entry["id"]:
+                raise ValueError("Invalid legacy object identity")
+            name = f"{identity}.{sha}.gpg"
+        dest = out / "archive" / partition / key
         dest.parent.mkdir(parents=True, exist_ok=True)
         with dest.open("xb") as stream:
-            subprocess.run([*decrypt, checkpoint / "objects" / f"{identity}.{sha}.gpg"], stdout=stream, check=True)
+            subprocess.run([*decrypt, checkpoint / "objects" / name], stdout=stream, check=True)
         digest = hashlib.sha256()
         with dest.open("rb") as stream:
             while block := stream.read(1024 * 1024):
                 digest.update(block)
-        if dest.stat().st_size != entry["size"] or digest.hexdigest() != sha:
+        if digest.hexdigest() != sha:
             raise ValueError("Artifact checksum mismatch")
         count += 1
 print(f"Recovered {scope} archive, verified R2 bytes for {count} objects, independent journal records={len(list((out/'journal').iterdir()))}")

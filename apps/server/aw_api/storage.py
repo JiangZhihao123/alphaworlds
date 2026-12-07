@@ -210,8 +210,6 @@ def _parquet_bytes(frame: pl.DataFrame) -> bytes:
 
 def store_world(world_id: UUID, bundle) -> tuple[dict, str]:
     """Verify the published observations and all private objects before publishing the DB pointer."""
-    from alphaworlds_core.worlds import build_manifest
-
     if str(bundle.manifest["world_id"]) != str(world_id):
         raise ValueError("World identifiers do not match")
     training = bundle.manifest["mode"] == "training"
@@ -222,11 +220,17 @@ def store_world(world_id: UUID, bundle) -> tuple[dict, str]:
         raise ValueError("A world requires three independent test paths")
     # Reconstruct every nested public field from the observed frame and the versioned rules.
     # A future diagnostic added to a generator's manifest cannot flow into a blind assignment.
-    manifest = build_manifest(world_id=world_id, mode=bundle.manifest["mode"],
-                              world_type=bundle.manifest["world_type"], observations=bundle.observations)
-    if manifest["world_type"] == "realistic":
-        from alphaworlds_core.realistic_market import CREDIT
-        manifest["attribution"] = {**CREDIT, "creators": list(CREDIT["creators"])}
+    mode = bundle.manifest["mode"]
+    if bundle.manifest["world_type"] == "realistic":
+        from alphaworlds_core.realistic import build_realistic_manifest
+
+        manifest = build_realistic_manifest(world_id=world_id, mode=mode, observations=bundle.observations)
+    elif bundle.manifest["world_type"] == "controlled":
+        from alphaworlds_core.worlds import build_manifest
+
+        manifest = build_manifest(world_id=world_id, mode=mode, world_type="controlled", observations=bundle.observations)
+    else:
+        raise ValueError("Unknown world type")
     obs = _parquet_bytes(bundle.observations)
     checksum = _put("observation", _observation_key(world_id), obs, "application/octet-stream")
     manifest.update(row_count=bundle.observations.height, byte_size=len(obs), sha256=checksum)

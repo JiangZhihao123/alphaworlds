@@ -6,7 +6,7 @@ import { CohortResults, ResearchReport } from "@/components/research-results";
 import { BackLink, Badge, Empty, Failure, PageIntro, Pager, SignIn, Time } from "@/components/ui";
 import { label, modeTitle, shortId, worldTitle } from "@/lib/format";
 import { getSession, isUuid, param, query, readApi } from "@/lib/server";
-import type { Agent, AssignmentReport, History, Page, Search, Version } from "@/lib/types";
+import type { Agent, AssignmentReport, CohortPage, History, Page, Search, Version } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Agent research", robots: { index: false, follow: false } };
 
@@ -62,13 +62,15 @@ export default async function AgentResearch({ params, searchParams }: { params: 
   const version = param(search, "agent_version_id");
   const cursor = param(search, "cursor");
   const versionCursor = param(search, "version_cursor");
+  const cohortCursor = param(search, "cohort_cursor");
   const assignment = param(search, "assignment");
   const filters = { mode, agent_version_id: isUuid(version) ? version : "" };
-  const state = { ...filters, cursor, version_cursor: versionCursor };
-  const [history, versions, report] = await Promise.all([
+  const state = { ...filters, cursor, version_cursor: versionCursor, cohort_cursor: cohortCursor };
+  const [history, versions, report, cohorts] = await Promise.all([
     readApi<History>(query(path + "/history", { ...filters, cursor }), true),
     readApi<Page<Version>>(query(path + "/versions", { cursor: versionCursor }), true),
     isUuid(assignment) ? readApi<AssignmentReport>(path + "/history/" + assignment, true) : null,
+    mode !== "training" ? readApi<CohortPage>(query(path + "/cohorts", { agent_version_id: filters.agent_version_id, cursor: cohortCursor }), true) : null,
   ]);
   const versionOptions = [...new Map([
     ...(versions.ok ? versions.data.items : []),
@@ -120,7 +122,10 @@ export default async function AgentResearch({ params, searchParams }: { params: 
           </> : <><Failure status={history.status} href={history.status === 422 ? query(path, { ...state, cursor: "" }) : returnHref} subject="research history" />
             {(filters.agent_version_id || cursor) && <Link href={path}>Reset filters</Link>}</>}
         </section>
-        {history.ok && mode !== "training" && <CohortResults batches={history.data.batches} versions={versionOptions} />}
+        {cohorts && (cohorts.ok ? <CohortResults data={cohorts.data}
+          next={cohorts.data.next_cursor ? query(path, { ...state, cohort_cursor: cohorts.data.next_cursor }) : null}
+          first={cohortCursor ? query(path, { ...state, cohort_cursor: "" }) : undefined} />
+          : <Failure status={cohorts.status} href={query(path, { ...state, cohort_cursor: "" })} subject="blind evaluation cohorts" />)}
       </div>
       <aside className="stack">
         <section className="panel stack">

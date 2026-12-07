@@ -21,7 +21,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.engine import make_url
-from sqlalchemy.exc import ProgrammingError
+from sqlalchemy.exc import IntegrityError, ProgrammingError
 
 from alphaworlds_core.feedback import training_feedback
 from alphaworlds_core.predictor import predict_expression
@@ -571,6 +571,82 @@ def test_worker_claims_only_its_installed_evaluator(db, monkeypatch):
     assert research.call_tool(agent, "get_feedback", {"assignment_id": item["assignment_id"]})["mode"] == "training"
 
 
+def test_global_blind_reservations_survive_concurrent_owners_and_erasure(db):
+    first, _, owner = make_agent(db)
+    second, _, _ = make_agent(db)
+    third, _, _ = make_agent(db)
+    stock = {publish(db, "blind") for _ in range(10)}
+    with db_role("aw_app"), ThreadPoolExecutor(max_workers=2) as pool:
+        batches = list(pool.map(lambda agent: world(agent, "blind")["batch_id"], (first, second)))
+    with db.begin() as c:
+        members = [set(query(c, "SELECT world_id FROM batch_members WHERE batch_id=:batch",
+                             batch=b).scalars()) for b in batches]
+        assert len(members[0]) == len(members[1]) == 5
+        assert members[0].isdisjoint(members[1]) and members[0] | members[1] == stock
+        query(c, "DELETE FROM users WHERE id=:owner", owner=owner)
+        assert query(c, "SELECT count(*) FROM batch_members").scalar_one() == 5
+        assert query(c, "SELECT count(*) FROM worlds WHERE blind_reserved").scalar_one() == 10
+    with db_role("aw_app"):
+        expect("NO_WORLD_AVAILABLE", world, third, "blind")
+        with get_engine().begin() as c, pytest.raises(IntegrityError):
+            query(c, """INSERT INTO batch_members(batch_id,agent_id,world_id,slot) VALUES (:batch,:agent,:world,6)""",
+                  batch=batches[1], agent=second, world=next(iter(members[0])))
+        with get_engine().begin() as c, pytest.raises(ProgrammingError):
+            query(c, "UPDATE worlds SET blind_reserved=false")
+    with db_role("aw_worker"), get_engine().begin() as c, pytest.raises(ProgrammingError):
+        query(c, "UPDATE worlds SET blind_reserved=false")
+    shared = publish(db, "training")
+    assert world(second)["world_id"] == world(third)["world_id"] == str(shared)
+
+
+def test_existing_worlds_and_open_batches_across_upgrade(db, monkeypatch):
+    agent, version, _ = make_agent(db)
+    cfg = Config(str(ROOT / "alembic.ini"))
+    command.downgrade(cfg, "0005_scoring_rules")
+    old = "alpha-evaluator-v0.1.0"
+    members = [publish(db, "blind") for _ in range(5)]
+    unused = publish(db, "blind")
+    with db.begin() as c:
+        query(c, "UPDATE worlds SET rule_version=:old WHERE id=ANY(CAST(:ids AS uuid[]))", old=old, ids=members)
+        batch = query(c, """INSERT INTO evaluation_batches(agent_id,agent_version_id,world_type,evaluator_version,target_count)
+                            VALUES (:agent,:version,'controlled',:old,5) RETURNING id""",
+                      agent=agent, version=version, old=old).scalar_one()
+        query(c, """INSERT INTO batch_members(batch_id,agent_id,world_id,slot)
+                    SELECT :batch,:agent,id,slot FROM unnest(CAST(:ids AS uuid[])) WITH ORDINALITY AS m(id,slot)""",
+              agent=agent, batch=batch, ids=members)
+        assignment = query(c, """INSERT INTO assignments(agent_id,agent_version_id,world_id,mode,world_type,evaluator_version,batch_id)
+                                 VALUES (:agent,:version,:world,'blind','controlled',:old,:batch) RETURNING id""",
+                           agent=agent, version=version, world=members[0], old=old, batch=batch).scalar_one()
+    command.upgrade(cfg, "head")
+    with db.connect() as c:
+        assert query(c, "SELECT blind_reserved FROM worlds WHERE id=:unused", unused=unused).scalar_one()
+        assert not query(c, "SELECT release_certified FROM evaluation_batches WHERE id=:batch", batch=batch).scalar_one()
+    monkeypatch.delenv("AW_DRAIN_EVALUATOR_VERSIONS", raising=False)
+    original = world(agent, "blind", assignment_id=str(assignment))
+    predictor = {"kind": "expression", "expression": {"op": "feature", "name": "feature_12"}}
+    checksum = hashlib.sha256(canonical_json(predictor)).hexdigest()
+    command_args = dict(predictor=predictor, decision="found", request_id="historical-submission")
+    error = expect("CONFLICT", submit, agent, original, **command_args)
+    assert not error.retryable and "fresh world" in error.message
+    assert not (Path(os.environ["AW_PREDICTOR_DIR"]) / "sha256" / f"{checksum}.json").exists()
+    with db.connect() as c:
+        assert query(c, "SELECT count(*) FROM jobs").scalar_one() == 0
+    for _ in range(4):
+        publish(db, "blind")
+    expect("NO_WORLD_AVAILABLE", world, agent, "blind")
+    publish(db, "blind")
+    current = world(agent, "blind")
+    assert current["batch_id"] != str(batch) and current["evaluator_version"] == EVALUATOR_VERSION
+    monkeypatch.setenv("AW_DRAIN_EVALUATOR_VERSIONS", old)
+    continued = world(agent, "blind")
+    assert continued["batch_id"] == str(batch) and continued["world_id"] == str(members[1])
+    assert continued["evaluator_version"] == original["evaluator_version"] == old
+    accepted = submit(agent, original, **command_args)
+    monkeypatch.delenv("AW_DRAIN_EVALUATOR_VERSIONS")
+    assert submit(agent, original, **command_args) == accepted
+    assert queue.claim_job(job_type="evaluate") is None
+
+
 def test_finite_infrastructure_retries_invalid_revision_and_admin_controls(db):
     agent, _, owner = make_agent(db)
     _, _, admin_id = make_agent(db)
@@ -894,9 +970,13 @@ def test_realistic_sealed_projection_over_mcp_and_owner_history(db):
     assert result["structuredContent"]["data"]["metrics"] == frozen
     assert json.loads(result["content"][0]["text"])["data"]["metrics"] == frozen
 
-    # Reuse the same fixture pool for a separate Agent with a rare observable submission group.
+    # A separate Agent needs a fresh pool with the same planned mix and a rare observable submission group.
     # Marginal label counts remain large while the joint disclosure criterion fails.
     other, _, _ = make_agent(db)
+    for family, n in (("linear", 12), ("null", 10)):
+        for i in range(n):
+            wid = uuid5(NAMESPACE_URL, f"urn:alphaworlds:test:realistic-wire:independent:{family}:{i}")
+            publish(db, "blind", family, market_source=market_source, world_id=wid)
     for i in range(count):
         item = world(other, "blind", world_type="realistic")
         submit(other, item, decision="not_found", confidence_alpha=0.5, predictor=None if i == 0 else predictor)

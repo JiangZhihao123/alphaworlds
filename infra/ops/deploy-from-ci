@@ -1,0 +1,26 @@
+#!/bin/bash
+# Operator workstation; uses existing authenticated gh and pinned SSH host key.
+set -euo pipefail
+umask 077
+[[ $# == 1 && $1 =~ ^[0-9]+$ ]] || { echo 'Usage: deploy-from-ci ACTIONS_RUN_ID' >&2; exit 2; }
+repo=JiangZhihao123/alphaworlds
+run=$1
+sha=$(gh api "repos/$repo/actions/runs/$run" --jq '
+    select(.event=="workflow_dispatch" and .status=="completed" and .conclusion=="success"
+    and .head_repository.full_name=="JiangZhihao123/alphaworlds" and .head_branch=="master"
+    and .path==".github/workflows/staging-images.yml") | .head_sha')
+[[ $sha =~ ^[0-9a-f]{40}$ ]] || { echo 'Expected a successful manual master staging-image build in the private project' >&2; exit 1; }
+[[ $(gh repo view "$repo" --json visibility --jq .visibility) == PRIVATE ]]
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+gh run download --repo "$repo" "$run" -n "staging-$sha" -D "$tmp"
+(cd "$tmp" && shasum -a 256 -c SHA256SUMS)
+read -r bytes < "$tmp/image-bytes"
+[[ $bytes =~ ^[0-9]{1,11}$ && $bytes -gt 0 ]]
+server=(ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes us-2)
+free_kb=$("${server[@]}" "df -Pk /srv/alphaworlds-staging | awk 'NR==2 {print \$4}'")
+if (( free_kb * 1024 < 2*bytes + 2*1024*1024*1024 )); then
+    echo 'Staging lacks room for loading both images plus a 2 GiB host reserve' >&2; exit 1
+fi
+gzip -dc "$tmp/images.tar.gz" | "${server[@]}" 'docker load --quiet'
+"${server[@]}" "sudo -n /usr/local/libexec/alphaworlds-staging/apply-staging '$sha'"

@@ -1,0 +1,75 @@
+name: alphaworlds-staging
+x-service: &service
+  init: true
+  read_only: true
+  security_opt: [no-new-privileges:true]
+  cap_drop: [ALL]
+  pids_limit: 64
+  logging:
+    driver: local
+    options: {max-size: "2m", max-file: "2"}
+  tmpfs: [/tmp:rw,noexec,nosuid,nodev,size=24m,mode=1777]
+x-server: &server
+  <<: *service
+  image: alphaworlds-staging-server:${AW_RELEASE:?missing release SHA}
+  pull_policy: never
+  user: "${AW_FILES_UID:?}:${AW_FILES_GID:?}"
+services:
+  api:
+    <<: *server
+    restart: unless-stopped
+    cpus: 0.50
+    mem_limit: 384m
+    env_file: [/etc/alphaworlds-staging/app.env]
+    volumes:
+      - /run/alphaworlds-staging-pg:/run/aw-pg:ro
+      - /srv/alphaworlds-staging/objects/observations:/var/lib/alphaworlds/observations:ro
+      - /srv/alphaworlds-staging/objects/predictors:/var/lib/alphaworlds/predictors:rw
+    ports: ["127.0.0.1:18441:8000"]
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready',timeout=3).read()"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+  worker:
+    <<: *server
+    restart: unless-stopped
+    cpus: 0.50
+    mem_limit: 640m
+    network_mode: none
+    env_file: [/etc/alphaworlds-staging/worker.env]
+    command: [python, -m, aw_api.worker]
+    volumes:
+      - /run/alphaworlds-staging-pg:/run/aw-pg:ro
+      - /srv/alphaworlds-staging/objects/observations:/var/lib/alphaworlds/observations:rw
+      - /srv/alphaworlds-staging/objects/private:/var/lib/alphaworlds/private:rw
+      - /srv/alphaworlds-staging/objects/market:/var/lib/alphaworlds/market:ro
+      - /srv/alphaworlds-staging/objects/predictors:/var/lib/alphaworlds/predictors:ro
+      - /srv/alphaworlds-staging/runner:/run/aw-runner:ro
+      - /etc/alphaworlds-staging/worker.passwd:/etc/passwd:ro
+  migrate:
+    <<: *server
+    profiles: [ops]
+    cpus: 0.50
+    mem_limit: 256m
+    network_mode: none
+    env_file: [/etc/alphaworlds-staging/migrate.env]
+    volumes: [/run/alphaworlds-staging-pg:/run/aw-pg:ro]
+    command: [alembic, upgrade, head]
+  web:
+    <<: *service
+    image: alphaworlds-staging-web:${AW_RELEASE:?missing release SHA}
+    pull_policy: never
+    restart: unless-stopped
+    cpus: 0.30
+    mem_limit: 224m
+    environment:
+      INTERNAL_API_URL: http://api:8000
+    ports: ["127.0.0.1:18442:3000"]
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/',{signal:AbortSignal.timeout(3000)}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s

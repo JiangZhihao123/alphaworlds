@@ -1,0 +1,71 @@
+#!/bin/bash
+# Retrieve an encrypted snapshot to the operator workstation and drill into a
+# fresh private DB + isolated local object directory. Keep only encrypted copies.
+set -euo pipefail
+umask 077
+vault="$HOME/.local/share/alphaworlds-staging"
+keys="$vault/recovery-key"
+[[ -d $keys && $# -le 1 ]] || { echo 'Usage: backup-drill [UTC_SNAPSHOT]' >&2; exit 2; }
+server=(ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes us-2)
+if [[ $# == 1 ]]; then stamp=$1; else
+    "${server[@]}" 'sudo -n systemctl start alphaworlds-staging-backup.service'
+    stamp=$("${server[@]}" "sudo -n find /srv/alphaworlds-staging/backups -mindepth 1 -maxdepth 1 -type d -name '20??????T??????Z' -printf '%f\\n' | sort | tail -1")
+fi
+[[ $stamp =~ ^20[0-9]{6}T[0-9]{6}Z$ ]]
+install -d -m 0700 "$vault/checkpoints"
+tmp=$(mktemp -d "$vault/.drill.XXXXXXXX")
+trap 'rm -rf -- "$tmp"' EXIT
+store="$vault/checkpoints/$stamp"
+if [[ ! -d $store ]]; then
+    "${server[@]}" "sudo -n tar -C /srv/alphaworlds-staging/backups -cf - '$stamp'" | tar -C "$tmp" -xf -
+    (cd "$tmp/$stamp" && shasum -a 256 -c SHA256SUMS)
+    mv "$tmp/$stamp" "$store"
+else
+    (cd "$store" && shasum -a 256 -c SHA256SUMS)
+fi
+for file in database.dump objects.tar; do
+    gpg --batch --no-options --no-tty --no-auto-key-retrieve --homedir "$keys" --output "$tmp/$file" --decrypt "$store/$file.gpg"
+done
+"${server[@]}" 'sudo -n /usr/local/libexec/alphaworlds-staging/restore-drill' < "$tmp/database.dump"
+expected=$("${server[@]}" "sudo -n sha256sum /srv/alphaworlds-staging/objects/recovery/marker | cut -d' ' -f1")
+python3 - "$tmp" "$expected" <<'PY'
+import hashlib
+import shutil
+import sys
+import tarfile
+from pathlib import Path
+
+temp = Path(sys.argv[1])
+out = temp / "objects"
+out.mkdir()
+files = 0
+with tarfile.open(temp / "objects.tar") as archive:
+    for member in archive:
+        path = Path(member.name)
+        if (path.is_absolute() or ".." in path.parts or not path.parts
+                or path.parts[0] not in {"observations", "private", "predictors", "recovery", "market"}):
+            raise ValueError("Invalid object entry")
+        dest = out / path
+        if member.isdir():
+            dest.mkdir(parents=True, exist_ok=True)
+        elif member.isfile():
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            with archive.extractfile(member) as src, dest.open("xb") as stream:
+                shutil.copyfileobj(src, stream)
+            files += 1
+        else:
+            raise ValueError("Unexpected object type")
+for bucket in ("observations", "private", "predictors", "recovery"):
+    if not (out / bucket).is_dir():
+        raise ValueError("Missing object partition")
+if hashlib.sha256((out / "recovery/marker").read_bytes()).hexdigest() != sys.argv[2]:
+    raise ValueError("Object recovery marker mismatch")
+source = out / "market/pool_hourly_data.parquet"
+if source.exists():
+    if hashlib.sha256(source.read_bytes()).hexdigest() != "ed88166e388b3acf000783c354ba5888434f4c22a50c8e120cd8a6bb3dbdc58f":
+        raise ValueError("Restored market-source checksum mismatch")
+    print("Licensed market-source SHA-256 verified")
+print(f"Restored {len(list(out.iterdir()))} partitions with {files} regular files; object marker matched")
+PY
+find "$vault/checkpoints" -mindepth 1 -maxdepth 1 -type d -name '20??????T??????Z' -mmin +20160 -exec rm -rf -- {} +
+echo "Verified $stamp; encrypted workstation checkpoint retained"

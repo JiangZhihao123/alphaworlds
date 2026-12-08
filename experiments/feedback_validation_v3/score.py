@@ -62,7 +62,8 @@ def score_world(spec, salt):
     panel, family, rep = spec
     digest = hmac.digest(salt, f"aw-validation-v3/{panel}/{family}/{rep}".encode(), "sha256")
     seed = int.from_bytes(digest[16:], "big")
-    world = generate_controlled(world_id=UUID(bytes=digest[:16], version=4), seed=seed,
+    world_id = UUID(bytes=digest[:16], version=4)
+    world = generate_controlled(world_id=world_id, seed=seed,
                                 mode="blind", family=family,
                                 target_ic=0 if family == "null" else (0.05, 0.15)[rep % 2])
     x = world.observations.select(FEATURE_COLUMNS).to_numpy()[:-1]
@@ -87,8 +88,8 @@ def score_world(spec, salt):
             f1 = 2 * len(set(features) & truth) / (len(features) + len(truth)) if truth else None
             scores[arm] = dict(mse=mse, f1=f1, claim=int(bool(features)))
         except Exception as exc:
-            raise RuntimeError(f"panel {panel}, arm {arm}, world {world.world_id}: {exc}") from exc
-    return seed, str(world.world_id), scores
+            raise RuntimeError(f"panel {panel}, arm {arm}, world {world_id}: {exc}") from exc
+    return seed, str(world_id), scores
 
 
 def summarize(panel, worlds):

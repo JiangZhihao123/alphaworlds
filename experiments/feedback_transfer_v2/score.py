@@ -114,7 +114,7 @@ def main():
     for panel in (1, 2):
         panels.append(summarize([r for r in allrows if r["panel"] == panel], panel))
     with (ROOT/"scores.csv").open("w",newline="") as f:
-        writer=csv.DictWriter(f,fieldnames=allrows[0])
+        writer=csv.DictWriter(f,fieldnames=allrows[0], lineterminator="\n")
         writer.writeheader()
         writer.writerows(allrows)
     (ROOT/"results.json").write_text(json.dumps(panels,indent=2)+"\n")

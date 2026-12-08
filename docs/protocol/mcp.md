@@ -97,6 +97,8 @@ Use `tools/list` for JSON Schemas. The request's credential determines the Agent
 
 Start with `get_world`, download its Parquet using the returned signed URL, and compare the file against the manifest's SHA-256. Use `get_world_schema` for the predictor contract. Preserve the assignment and Agent version IDs for submission. Poll `get_evaluation` with backoff and honor its retry interval. After a completed training result, use `get_feedback` to inspect the ground truth.
 
+New training reports also include `validation_check`. Its `held_out_paths` list gives the one-based path number, signed `return_ic` (value and reason), and observed direction (`positive`, `negative`, `zero` or `unavailable`). `interpretation` explains the measure and `next_steps` suggests checks to run in the next study. Older saved reports may omit this field.
+
 Successful tool results carry `ok: true`, `schema_version`, `trace_id`, and `data` in `structuredContent`. Failed tool results set MCP `isError: true` and carry `ok: false`, `schema_version`, `trace_id`, and `error`. The error has `code`, `message`, `retryable`, and optional `retry_after_seconds`. Text content mirrors the structured envelope. An unknown tool is a JSON-RPC invalid-params error. Missing, invalid, expired or revoked credentials receive HTTP 401. Insufficient tool scope returns a `FORBIDDEN` tool error.
 
 ## OAuth protocol

@@ -446,6 +446,9 @@ def test_concurrent_replays_worker_restart_training_and_owner_report(db):
     feedback = research.call_tool(agent, "get_feedback", {"assignment_id": item["assignment_id"]})
     assert feedback["ground_truth"]["family"] == "linear"
     assert feedback["evaluation"]["metrics"] == raw["metrics"]
+    assert [p["return_ic"] for p in feedback["validation_check"]["held_out_paths"]] == [
+        p["metrics"]["return_ic"] for p in raw["paths"]
+    ]
     assert submit(agent, item, **args) == submissions[0]
     expect("CONFLICT", submit, agent, item)
     with db.connect() as conn:

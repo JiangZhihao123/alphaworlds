@@ -309,6 +309,35 @@ def test_private_reliability_bins_and_training_reveal():
         training_feedback(mode="training", truth=bad, result=result)
 
 
+def test_validation_check_uses_observed_path_directions():
+    target = [-1.0, -1.0, 1.0, 1.0]
+    paths = [panel(target, target, prefix=str(i)) for i in range(4)]
+    scores = [target, target[::-1], [-1.0, 1.0, -1.0, 1.0], [1.0] * 4]
+    result = evaluate(paths, scores)
+    truth = {"family": "linear", "expression": {"op": "feature", "name": "feature_00"}}
+    check = training_feedback(mode="training", truth=truth, result=result)["validation_check"]
+    assert check["held_out_paths"] == [
+        {"path": i, "direction": direction, "return_ic": path["metrics"]["return_ic"]}
+        for i, (path, direction) in enumerate(
+            zip(result["paths"], ["positive", "negative", "zero", "unavailable"], strict=True), 1
+        )
+    ]
+    assert check["held_out_paths"][-1]["return_ic"]["reason"] == "constant_score"
+
+
+def test_validation_check_preserves_absent_predictor_and_unknown_background():
+    path = panel([0.0] * 3, [0.1, 0.2, 0.3])
+    result = evaluate([path], world_type="realistic", has_target=False)
+    truth = {"family": "null", "expression": {"op": "constant", "value": 0.0}}
+    check = training_feedback(mode="training", truth=truth, result=result)["validation_check"]
+    assert check["held_out_paths"] == [
+        {"path": 1, "direction": "unavailable", "return_ic": {"value": None, "reason": "no_predictor"}}
+    ]
+    assert "No predictor was submitted" in check["interpretation"]
+    assert "background association remains unverified" in check["interpretation"]
+    assert "insufficient_evidence" in check["next_steps"][-1]
+
+
 def test_joint_blind_release_hides_the_single_scored_abstainer_in_both_truth_placements():
     answers = []
     for lone_positive in (20, 21):

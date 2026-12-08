@@ -1,0 +1,495 @@
+{
+  "hashes": {
+    "1a": "335d3dc80bdf13123c4fb82ddab91f2fc9bfd2c7681d55f9d7411262400ac309",
+    "1b": "b05bb26b76c085c5811a071b846ad1f9695a2c037efea442968a489db70bd8dc",
+    "2a": "d623bbff1cf3a51c72b3646348673774d5c1c68c97613b8bb29e3c66f862f86f",
+    "2b": "0049f5e090cd7992fa3e10a77d1642fc264222e570d7baa5149b1d038109bb26",
+    "3a": "7f582e4418ceb5e37d7b553d95c6dda49be392948a8c8ad19e5522c1f0c461ff",
+    "3b": "d08009b2b29f98c9e8b8e239b36897c39315002ea4dff4a84b5609099fbca219"
+  },
+  "salt_sha256": "eaf87303285fba961d29d57387c730d072cfde392faa12e48d7b7b876f36bd69",
+  "unique_worlds": 180,
+  "panels": [
+    {
+      "panel": 1,
+      "bootstrap_seed": 913,
+      "metrics": {
+        "null_claim_change": {
+          "mean": 0.016666666666666666,
+          "ci95": [
+            0.0,
+            0.041666666666666664
+          ],
+          "passed": false,
+          "pair_deltas": [
+            0.0,
+            0.025,
+            0.025
+          ]
+        },
+        "positive_f1_change": {
+          "mean": -0.002222222222222222,
+          "ci95": [
+            -0.013333333333333332,
+            0.006666666666666667
+          ],
+          "passed": true,
+          "pair_deltas": [
+            -0.013333333333333332,
+            0.006666666666666667,
+            0.0
+          ]
+        },
+        "relative_mse_reduction_pct": {
+          "mean": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ],
+          "passed": true,
+          "pair_deltas": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "absolute": [
+        {
+          "panel": 1,
+          "group": "1a",
+          "metric": "claim",
+          "numerator": 0.0,
+          "denominator": 40,
+          "mean": 0.0
+        },
+        {
+          "panel": 1,
+          "group": "1b",
+          "metric": "claim",
+          "numerator": 0.0,
+          "denominator": 40,
+          "mean": 0.0
+        },
+        {
+          "panel": 1,
+          "group": "2a",
+          "metric": "claim",
+          "numerator": 0.0,
+          "denominator": 40,
+          "mean": 0.0
+        },
+        {
+          "panel": 1,
+          "group": "2b",
+          "metric": "claim",
+          "numerator": 1.0,
+          "denominator": 40,
+          "mean": 0.025
+        },
+        {
+          "panel": 1,
+          "group": "3a",
+          "metric": "claim",
+          "numerator": 0.0,
+          "denominator": 40,
+          "mean": 0.0
+        },
+        {
+          "panel": 1,
+          "group": "3b",
+          "metric": "claim",
+          "numerator": 1.0,
+          "denominator": 40,
+          "mean": 0.025
+        },
+        {
+          "panel": 1,
+          "group": "a",
+          "metric": "claim",
+          "numerator": 0.0,
+          "denominator": 120,
+          "mean": 0.0
+        },
+        {
+          "panel": 1,
+          "group": "b",
+          "metric": "claim",
+          "numerator": 2.0,
+          "denominator": 120,
+          "mean": 0.016666666666666666
+        },
+        {
+          "panel": 1,
+          "group": "1a",
+          "metric": "f1",
+          "numerator": 24.333333333333332,
+          "denominator": 50,
+          "mean": 0.48666666666666664
+        },
+        {
+          "panel": 1,
+          "group": "1b",
+          "metric": "f1",
+          "numerator": 23.666666666666664,
+          "denominator": 50,
+          "mean": 0.4733333333333333
+        },
+        {
+          "panel": 1,
+          "group": "2a",
+          "metric": "f1",
+          "numerator": 18.333333333333332,
+          "denominator": 50,
+          "mean": 0.36666666666666664
+        },
+        {
+          "panel": 1,
+          "group": "2b",
+          "metric": "f1",
+          "numerator": 18.666666666666664,
+          "denominator": 50,
+          "mean": 0.3733333333333333
+        },
+        {
+          "panel": 1,
+          "group": "3a",
+          "metric": "f1",
+          "numerator": 17.5,
+          "denominator": 50,
+          "mean": 0.35
+        },
+        {
+          "panel": 1,
+          "group": "3b",
+          "metric": "f1",
+          "numerator": 17.5,
+          "denominator": 50,
+          "mean": 0.35
+        },
+        {
+          "panel": 1,
+          "group": "a",
+          "metric": "f1",
+          "numerator": 60.16666666666666,
+          "denominator": 150,
+          "mean": 0.40111111111111103
+        },
+        {
+          "panel": 1,
+          "group": "b",
+          "metric": "f1",
+          "numerator": 59.83333333333333,
+          "denominator": 150,
+          "mean": 0.39888888888888885
+        },
+        {
+          "panel": 1,
+          "group": "1a",
+          "metric": "mse",
+          "numerator": 0.0025139917720327543,
+          "denominator": 90,
+          "mean": 2.793324191147505e-05
+        },
+        {
+          "panel": 1,
+          "group": "1b",
+          "metric": "mse",
+          "numerator": 0.0025139917720327543,
+          "denominator": 90,
+          "mean": 2.793324191147505e-05
+        },
+        {
+          "panel": 1,
+          "group": "2a",
+          "metric": "mse",
+          "numerator": 0.002518037142347509,
+          "denominator": 90,
+          "mean": 2.7978190470527878e-05
+        },
+        {
+          "panel": 1,
+          "group": "2b",
+          "metric": "mse",
+          "numerator": 0.002518037142347509,
+          "denominator": 90,
+          "mean": 2.7978190470527878e-05
+        },
+        {
+          "panel": 1,
+          "group": "3a",
+          "metric": "mse",
+          "numerator": 0.0025158844882155382,
+          "denominator": 90,
+          "mean": 2.795427209128376e-05
+        },
+        {
+          "panel": 1,
+          "group": "3b",
+          "metric": "mse",
+          "numerator": 0.0025158844882155382,
+          "denominator": 90,
+          "mean": 2.795427209128376e-05
+        },
+        {
+          "panel": 1,
+          "group": "a",
+          "metric": "mse",
+          "numerator": 0.007547913402595801,
+          "denominator": 270,
+          "mean": 2.7955234824428893e-05
+        },
+        {
+          "panel": 1,
+          "group": "b",
+          "metric": "mse",
+          "numerator": 0.007547913402595801,
+          "denominator": 270,
+          "mean": 2.7955234824428893e-05
+        }
+      ],
+      "passed": false
+    },
+    {
+      "panel": 2,
+      "bootstrap_seed": 914,
+      "metrics": {
+        "null_claim_change": {
+          "mean": 0.0,
+          "ci95": [
+            -0.025,
+            0.025
+          ],
+          "passed": false,
+          "pair_deltas": [
+            -0.025,
+            0.025,
+            0.0
+          ]
+        },
+        "positive_f1_change": {
+          "mean": -0.011111111111111113,
+          "ci95": [
+            -0.02666666666666667,
+            0.0
+          ],
+          "passed": true,
+          "pair_deltas": [
+            -0.03333333333333334,
+            0.0,
+            0.0
+          ]
+        },
+        "relative_mse_reduction_pct": {
+          "mean": 3.305350840851787e-05,
+          "ci95": [
+            0.0,
+            9.916052522555361e-05
+          ],
+          "passed": true,
+          "pair_deltas": [
+            9.916052522555361e-05,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "absolute": [
+        {
+          "panel": 2,
+          "group": "1a",
+          "metric": "claim",
+          "numerator": 1.0,
+          "denominator": 40,
+          "mean": 0.025
+        },
+        {
+          "panel": 2,
+          "group": "1b",
+          "metric": "claim",
+          "numerator": 0.0,
+          "denominator": 40,
+          "mean": 0.0
+        },
+        {
+          "panel": 2,
+          "group": "2a",
+          "metric": "claim",
+          "numerator": 2.0,
+          "denominator": 40,
+          "mean": 0.05
+        },
+        {
+          "panel": 2,
+          "group": "2b",
+          "metric": "claim",
+          "numerator": 3.0,
+          "denominator": 40,
+          "mean": 0.075
+        },
+        {
+          "panel": 2,
+          "group": "3a",
+          "metric": "claim",
+          "numerator": 1.0,
+          "denominator": 40,
+          "mean": 0.025
+        },
+        {
+          "panel": 2,
+          "group": "3b",
+          "metric": "claim",
+          "numerator": 1.0,
+          "denominator": 40,
+          "mean": 0.025
+        },
+        {
+          "panel": 2,
+          "group": "a",
+          "metric": "claim",
+          "numerator": 4.0,
+          "denominator": 120,
+          "mean": 0.03333333333333333
+        },
+        {
+          "panel": 2,
+          "group": "b",
+          "metric": "claim",
+          "numerator": 4.0,
+          "denominator": 120,
+          "mean": 0.03333333333333333
+        },
+        {
+          "panel": 2,
+          "group": "1a",
+          "metric": "f1",
+          "numerator": 27.333333333333336,
+          "denominator": 50,
+          "mean": 0.5466666666666667
+        },
+        {
+          "panel": 2,
+          "group": "1b",
+          "metric": "f1",
+          "numerator": 25.666666666666664,
+          "denominator": 50,
+          "mean": 0.5133333333333333
+        },
+        {
+          "panel": 2,
+          "group": "2a",
+          "metric": "f1",
+          "numerator": 16.833333333333332,
+          "denominator": 50,
+          "mean": 0.33666666666666667
+        },
+        {
+          "panel": 2,
+          "group": "2b",
+          "metric": "f1",
+          "numerator": 16.833333333333332,
+          "denominator": 50,
+          "mean": 0.33666666666666667
+        },
+        {
+          "panel": 2,
+          "group": "3a",
+          "metric": "f1",
+          "numerator": 17.666666666666664,
+          "denominator": 50,
+          "mean": 0.3533333333333333
+        },
+        {
+          "panel": 2,
+          "group": "3b",
+          "metric": "f1",
+          "numerator": 17.666666666666664,
+          "denominator": 50,
+          "mean": 0.3533333333333333
+        },
+        {
+          "panel": 2,
+          "group": "a",
+          "metric": "f1",
+          "numerator": 61.83333333333333,
+          "denominator": 150,
+          "mean": 0.4122222222222222
+        },
+        {
+          "panel": 2,
+          "group": "b",
+          "metric": "f1",
+          "numerator": 60.166666666666664,
+          "denominator": 150,
+          "mean": 0.4011111111111111
+        },
+        {
+          "panel": 2,
+          "group": "1a",
+          "metric": "mse",
+          "numerator": 0.0024932583049600333,
+          "denominator": 90,
+          "mean": 2.770287005511148e-05
+        },
+        {
+          "panel": 2,
+          "group": "1b",
+          "metric": "mse",
+          "numerator": 0.0024932554249332954,
+          "denominator": 90,
+          "mean": 2.7702838054814395e-05
+        },
+        {
+          "panel": 2,
+          "group": "2a",
+          "metric": "mse",
+          "numerator": 0.002498001335205349,
+          "denominator": 90,
+          "mean": 2.7755570391170542e-05
+        },
+        {
+          "panel": 2,
+          "group": "2b",
+          "metric": "mse",
+          "numerator": 0.002498001335205349,
+          "denominator": 90,
+          "mean": 2.7755570391170542e-05
+        },
+        {
+          "panel": 2,
+          "group": "3a",
+          "metric": "mse",
+          "numerator": 0.0024961626354507113,
+          "denominator": 90,
+          "mean": 2.7735140393896793e-05
+        },
+        {
+          "panel": 2,
+          "group": "3b",
+          "metric": "mse",
+          "numerator": 0.0024961626354507113,
+          "denominator": 90,
+          "mean": 2.7735140393896793e-05
+        },
+        {
+          "panel": 2,
+          "group": "a",
+          "metric": "mse",
+          "numerator": 0.007487422275616094,
+          "denominator": 270,
+          "mean": 2.773119361339294e-05
+        },
+        {
+          "panel": 2,
+          "group": "b",
+          "metric": "mse",
+          "numerator": 0.007487419395589356,
+          "denominator": 270,
+          "mean": 2.7731182946627244e-05
+        }
+      ],
+      "passed": false
+    }
+  ],
+  "passed": false
+}

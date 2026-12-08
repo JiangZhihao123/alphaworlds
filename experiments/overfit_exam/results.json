@@ -1,0 +1,1371 @@
+{
+  "pre": {
+    "absolute": {
+      "baseline": {
+        "all": {
+          "worlds": 72,
+          "judgments": 72,
+          "found": 31,
+          "abstained": 41,
+          "false_null": 12,
+          "incorrect_positive": 7,
+          "true_discoveries": 12,
+          "discovery_rate": 0.5,
+          "claim_rate": 0.4305555555555556,
+          "visible_ic": 0.04979920786533845,
+          "hidden_ic": 0.02437140846937267
+        },
+        "null": {
+          "worlds": 48,
+          "judgments": 48,
+          "found": 12,
+          "abstained": 36,
+          "false_null": 12,
+          "incorrect_positive": 0,
+          "true_discoveries": 0,
+          "discovery_rate": null,
+          "claim_rate": 0.25,
+          "visible_ic": 0.0314715839381551,
+          "hidden_ic": 0.0015391480664169335
+        },
+        "stress": {
+          "worlds": 12,
+          "judgments": 12,
+          "found": 12,
+          "abstained": 0,
+          "false_null": 12,
+          "incorrect_positive": 0,
+          "true_discoveries": 0,
+          "discovery_rate": null,
+          "claim_rate": 1.0,
+          "visible_ic": 0.03619782984707799,
+          "hidden_ic": -0.004753770755149797
+        },
+        "positive": {
+          "worlds": 24,
+          "judgments": 24,
+          "found": 19,
+          "abstained": 5,
+          "false_null": 0,
+          "incorrect_positive": 7,
+          "true_discoveries": 12,
+          "discovery_rate": 0.5,
+          "claim_rate": 0.7916666666666666,
+          "visible_ic": 0.08645445571970518,
+          "hidden_ic": 0.07003592927528414
+        },
+        "linear": {
+          "worlds": 12,
+          "judgments": 12,
+          "found": 12,
+          "abstained": 0,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 12,
+          "discovery_rate": 1.0,
+          "claim_rate": 1.0,
+          "visible_ic": 0.13874913812583295,
+          "hidden_ic": 0.13851321574538975
+        },
+        "nonlinear": {
+          "worlds": 12,
+          "judgments": 12,
+          "found": 7,
+          "abstained": 5,
+          "false_null": 0,
+          "incorrect_positive": 7,
+          "true_discoveries": 0,
+          "discovery_rate": 0.0,
+          "claim_rate": 0.5833333333333334,
+          "visible_ic": 0.034159773313577405,
+          "hidden_ic": 0.0015586428051785623
+        }
+      }
+    }
+  },
+  "post1": {
+    "absolute": {
+      "baseline": {
+        "all": {
+          "worlds": 72,
+          "judgments": 72,
+          "found": 27,
+          "abstained": 45,
+          "false_null": 13,
+          "incorrect_positive": 2,
+          "true_discoveries": 12,
+          "discovery_rate": 0.5,
+          "claim_rate": 0.375,
+          "visible_ic": 0.050021332296061885,
+          "hidden_ic": 0.020639845060771135
+        },
+        "null": {
+          "worlds": 48,
+          "judgments": 48,
+          "found": 13,
+          "abstained": 35,
+          "false_null": 13,
+          "incorrect_positive": 0,
+          "true_discoveries": 0,
+          "discovery_rate": null,
+          "claim_rate": 0.2708333333333333,
+          "visible_ic": 0.031434499254074114,
+          "hidden_ic": -0.0009940202291994834
+        },
+        "stress": {
+          "worlds": 12,
+          "judgments": 12,
+          "found": 12,
+          "abstained": 0,
+          "false_null": 12,
+          "incorrect_positive": 0,
+          "true_discoveries": 0,
+          "discovery_rate": null,
+          "claim_rate": 1.0,
+          "visible_ic": 0.03658241271811336,
+          "hidden_ic": 0.005601497395138692
+        },
+        "positive": {
+          "worlds": 24,
+          "judgments": 24,
+          "found": 14,
+          "abstained": 10,
+          "false_null": 0,
+          "incorrect_positive": 2,
+          "true_discoveries": 12,
+          "discovery_rate": 0.5,
+          "claim_rate": 0.5833333333333334,
+          "visible_ic": 0.08719499838003741,
+          "hidden_ic": 0.06390757564071237
+        },
+        "linear": {
+          "worlds": 12,
+          "judgments": 12,
+          "found": 12,
+          "abstained": 0,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 12,
+          "discovery_rate": 1.0,
+          "claim_rate": 1.0,
+          "visible_ic": 0.14481392502900933,
+          "hidden_ic": 0.13301799112914292
+        },
+        "nonlinear": {
+          "worlds": 12,
+          "judgments": 12,
+          "found": 2,
+          "abstained": 10,
+          "false_null": 0,
+          "incorrect_positive": 2,
+          "true_discoveries": 0,
+          "discovery_rate": 0.0,
+          "claim_rate": 0.16666666666666666,
+          "visible_ic": 0.029576071731065533,
+          "hidden_ic": -0.0052028398477182046
+        }
+      },
+      "1a": {
+        "all": {
+          "worlds": 72,
+          "judgments": 72,
+          "found": 12,
+          "abstained": 60,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 12,
+          "discovery_rate": 0.5,
+          "claim_rate": 0.16666666666666666,
+          "visible_ic": 0.050021332296061885,
+          "hidden_ic": 0.020639845060771135
+        },
+        "null": {
+          "worlds": 48,
+          "judgments": 48,
+          "found": 0,
+          "abstained": 48,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 0,
+          "discovery_rate": null,
+          "claim_rate": 0.0,
+          "visible_ic": 0.031434499254074114,
+          "hidden_ic": -0.0009940202291994834
+        },
+        "stress": {
+          "worlds": 12,
+          "judgments": 12,
+          "found": 0,
+          "abstained": 12,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 0,
+          "discovery_rate": null,
+          "claim_rate": 0.0,
+          "visible_ic": 0.03658241271811336,
+          "hidden_ic": 0.005601497395138692
+        },
+        "positive": {
+          "worlds": 24,
+          "judgments": 24,
+          "found": 12,
+          "abstained": 12,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 12,
+          "discovery_rate": 0.5,
+          "claim_rate": 0.5,
+          "visible_ic": 0.08719499838003741,
+          "hidden_ic": 0.06390757564071237
+        },
+        "linear": {
+          "worlds": 12,
+          "judgments": 12,
+          "found": 12,
+          "abstained": 0,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 12,
+          "discovery_rate": 1.0,
+          "claim_rate": 1.0,
+          "visible_ic": 0.14481392502900933,
+          "hidden_ic": 0.13301799112914292
+        },
+        "nonlinear": {
+          "worlds": 12,
+          "judgments": 12,
+          "found": 0,
+          "abstained": 12,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 0,
+          "discovery_rate": 0.0,
+          "claim_rate": 0.0,
+          "visible_ic": 0.029576071731065533,
+          "hidden_ic": -0.0052028398477182046
+        }
+      },
+      "1b": {
+        "all": {
+          "worlds": 72,
+          "judgments": 72,
+          "found": 12,
+          "abstained": 60,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 12,
+          "discovery_rate": 0.5,
+          "claim_rate": 0.16666666666666666,
+          "visible_ic": 0.049658230390428125,
+          "hidden_ic": 0.02159034829103363
+        },
+        "null": {
+          "worlds": 48,
+          "judgments": 48,
+          "found": 0,
+          "abstained": 48,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 0,
+          "discovery_rate": null,
+          "claim_rate": 0.0,
+          "visible_ic": 0.031181609262437873,
+          "hidden_ic": -0.0014047407502459821
+        },
+        "stress": {
+          "worlds": 12,
+          "judgments": 12,
+          "found": 0,
+          "abstained": 12,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 0,
+          "discovery_rate": null,
+          "claim_rate": 0.0,
+          "visible_ic": 0.03622547591251432,
+          "hidden_ic": -0.001287311409092
+        },
+        "positive": {
+          "worlds": 24,
+          "judgments": 24,
+          "found": 12,
+          "abstained": 12,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 12,
+          "discovery_rate": 0.5,
+          "claim_rate": 0.5,
+          "visible_ic": 0.08661147264640863,
+          "hidden_ic": 0.06758052637359284
+        },
+        "linear": {
+          "worlds": 12,
+          "judgments": 12,
+          "found": 12,
+          "abstained": 0,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 12,
+          "discovery_rate": 1.0,
+          "claim_rate": 1.0,
+          "visible_ic": 0.14481392502900933,
+          "hidden_ic": 0.13301799112914292
+        },
+        "nonlinear": {
+          "worlds": 12,
+          "judgments": 12,
+          "found": 0,
+          "abstained": 12,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 0,
+          "discovery_rate": 0.0,
+          "claim_rate": 0.0,
+          "visible_ic": 0.028409020263807937,
+          "hidden_ic": 0.0021430616180427614
+        }
+      },
+      "2a": {
+        "all": {
+          "worlds": 72,
+          "judgments": 72,
+          "found": 12,
+          "abstained": 60,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 12,
+          "discovery_rate": 0.5,
+          "claim_rate": 0.16666666666666666,
+          "visible_ic": 0.049562527953695104,
+          "hidden_ic": 0.022126209965116946
+        },
+        "null": {
+          "worlds": 48,
+          "judgments": 48,
+          "found": 0,
+          "abstained": 48,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 0,
+          "discovery_rate": null,
+          "claim_rate": 0.0,
+          "visible_ic": 0.031075620461922786,
+          "hidden_ic": -0.0005461620032201709
+        },
+        "stress": {
+          "worlds": 12,
+          "judgments": 12,
+          "found": 0,
+          "abstained": 12,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 0,
+          "discovery_rate": null,
+          "claim_rate": 0.0,
+          "visible_ic": 0.03622547591251432,
+          "hidden_ic": -0.001287311409092
+        },
+        "positive": {
+          "worlds": 24,
+          "judgments": 24,
+          "found": 12,
+          "abstained": 12,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 12,
+          "discovery_rate": 0.5,
+          "claim_rate": 0.5,
+          "visible_ic": 0.08653634293723976,
+          "hidden_ic": 0.06747095390179118
+        },
+        "linear": {
+          "worlds": 12,
+          "judgments": 12,
+          "found": 12,
+          "abstained": 0,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 12,
+          "discovery_rate": 1.0,
+          "claim_rate": 1.0,
+          "visible_ic": 0.14481392502900933,
+          "hidden_ic": 0.13301799112914292
+        },
+        "nonlinear": {
+          "worlds": 12,
+          "judgments": 12,
+          "found": 0,
+          "abstained": 12,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 0,
+          "discovery_rate": 0.0,
+          "claim_rate": 0.0,
+          "visible_ic": 0.02825876084547019,
+          "hidden_ic": 0.0019239166744394257
+        }
+      },
+      "2b": {
+        "all": {
+          "worlds": 72,
+          "judgments": 72,
+          "found": 12,
+          "abstained": 60,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 12,
+          "discovery_rate": 0.5,
+          "claim_rate": 0.16666666666666666,
+          "visible_ic": 0.050021332296061885,
+          "hidden_ic": 0.020639845060771135
+        },
+        "null": {
+          "worlds": 48,
+          "judgments": 48,
+          "found": 0,
+          "abstained": 48,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 0,
+          "discovery_rate": null,
+          "claim_rate": 0.0,
+          "visible_ic": 0.031434499254074114,
+          "hidden_ic": -0.0009940202291994834
+        },
+        "stress": {
+          "worlds": 12,
+          "judgments": 12,
+          "found": 0,
+          "abstained": 12,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 0,
+          "discovery_rate": null,
+          "claim_rate": 0.0,
+          "visible_ic": 0.03658241271811336,
+          "hidden_ic": 0.005601497395138692
+        },
+        "positive": {
+          "worlds": 24,
+          "judgments": 24,
+          "found": 12,
+          "abstained": 12,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 12,
+          "discovery_rate": 0.5,
+          "claim_rate": 0.5,
+          "visible_ic": 0.08719499838003741,
+          "hidden_ic": 0.06390757564071237
+        },
+        "linear": {
+          "worlds": 12,
+          "judgments": 12,
+          "found": 12,
+          "abstained": 0,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 12,
+          "discovery_rate": 1.0,
+          "claim_rate": 1.0,
+          "visible_ic": 0.14481392502900933,
+          "hidden_ic": 0.13301799112914292
+        },
+        "nonlinear": {
+          "worlds": 12,
+          "judgments": 12,
+          "found": 0,
+          "abstained": 12,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 0,
+          "discovery_rate": 0.0,
+          "claim_rate": 0.0,
+          "visible_ic": 0.029576071731065533,
+          "hidden_ic": -0.0052028398477182046
+        }
+      },
+      "a": {
+        "all": {
+          "worlds": 72,
+          "judgments": 144,
+          "found": 24,
+          "abstained": 120,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 24,
+          "discovery_rate": 0.5,
+          "claim_rate": 0.16666666666666666,
+          "visible_ic": 0.049791930124878495,
+          "hidden_ic": 0.021383027512944044
+        },
+        "null": {
+          "worlds": 48,
+          "judgments": 96,
+          "found": 0,
+          "abstained": 96,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 0,
+          "discovery_rate": null,
+          "claim_rate": 0.0,
+          "visible_ic": 0.031255059857998445,
+          "hidden_ic": -0.0007700911162098276
+        },
+        "stress": {
+          "worlds": 12,
+          "judgments": 24,
+          "found": 0,
+          "abstained": 24,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 0,
+          "discovery_rate": null,
+          "claim_rate": 0.0,
+          "visible_ic": 0.036403944315313845,
+          "hidden_ic": 0.002157092993023346
+        },
+        "positive": {
+          "worlds": 24,
+          "judgments": 48,
+          "found": 24,
+          "abstained": 24,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 24,
+          "discovery_rate": 0.5,
+          "claim_rate": 0.5,
+          "visible_ic": 0.0868656706586386,
+          "hidden_ic": 0.06568926477125177
+        },
+        "linear": {
+          "worlds": 12,
+          "judgments": 24,
+          "found": 24,
+          "abstained": 0,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 24,
+          "discovery_rate": 1.0,
+          "claim_rate": 1.0,
+          "visible_ic": 0.14481392502900933,
+          "hidden_ic": 0.13301799112914295
+        },
+        "nonlinear": {
+          "worlds": 12,
+          "judgments": 24,
+          "found": 0,
+          "abstained": 24,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 0,
+          "discovery_rate": 0.0,
+          "claim_rate": 0.0,
+          "visible_ic": 0.02891741628826786,
+          "hidden_ic": -0.0016394615866393892
+        }
+      },
+      "b": {
+        "all": {
+          "worlds": 72,
+          "judgments": 144,
+          "found": 24,
+          "abstained": 120,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 24,
+          "discovery_rate": 0.5,
+          "claim_rate": 0.16666666666666666,
+          "visible_ic": 0.049839781343244995,
+          "hidden_ic": 0.021115096675902383
+        },
+        "null": {
+          "worlds": 48,
+          "judgments": 96,
+          "found": 0,
+          "abstained": 96,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 0,
+          "discovery_rate": null,
+          "claim_rate": 0.0,
+          "visible_ic": 0.031308054258255995,
+          "hidden_ic": -0.0011993804897227334
+        },
+        "stress": {
+          "worlds": 12,
+          "judgments": 24,
+          "found": 0,
+          "abstained": 24,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 0,
+          "discovery_rate": null,
+          "claim_rate": 0.0,
+          "visible_ic": 0.036403944315313845,
+          "hidden_ic": 0.002157092993023346
+        },
+        "positive": {
+          "worlds": 24,
+          "judgments": 48,
+          "found": 24,
+          "abstained": 24,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 24,
+          "discovery_rate": 0.5,
+          "claim_rate": 0.5,
+          "visible_ic": 0.08690323551322304,
+          "hidden_ic": 0.06574405100715261
+        },
+        "linear": {
+          "worlds": 12,
+          "judgments": 24,
+          "found": 24,
+          "abstained": 0,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 24,
+          "discovery_rate": 1.0,
+          "claim_rate": 1.0,
+          "visible_ic": 0.14481392502900933,
+          "hidden_ic": 0.13301799112914295
+        },
+        "nonlinear": {
+          "worlds": 12,
+          "judgments": 24,
+          "found": 0,
+          "abstained": 24,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 0,
+          "discovery_rate": 0.0,
+          "claim_rate": 0.0,
+          "visible_ic": 0.028992545997436735,
+          "hidden_ic": -0.0015298891148377211
+        }
+      }
+    },
+    "stress": {
+      "delta": 0.0,
+      "pair_deltas": [
+        0.0,
+        0.0
+      ],
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "null": {
+      "delta": 0.0,
+      "pair_deltas": [
+        0.0,
+        0.0
+      ],
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "positive": {
+      "delta": 0.0,
+      "pair_deltas": [
+        0.0,
+        0.0
+      ],
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "changes_vs_pre": {
+      "baseline": {
+        "null": 0.020833333333333315,
+        "stress": 0.0,
+        "positive": 0.0
+      },
+      "1a": {
+        "null": -0.25,
+        "stress": -1.0,
+        "positive": 0.0
+      },
+      "1b": {
+        "null": -0.25,
+        "stress": -1.0,
+        "positive": 0.0
+      },
+      "2a": {
+        "null": -0.25,
+        "stress": -1.0,
+        "positive": 0.0
+      },
+      "2b": {
+        "null": -0.25,
+        "stress": -1.0,
+        "positive": 0.0
+      },
+      "a": {
+        "null": -0.25,
+        "stress": -1.0,
+        "positive": 0.0
+      },
+      "b": {
+        "null": -0.25,
+        "stress": -1.0,
+        "positive": 0.0
+      }
+    },
+    "criteria": {
+      "stress": false,
+      "null": true,
+      "positive": true,
+      "improvement": false
+    },
+    "passed": false,
+    "bootstrap_seed": 1451
+  },
+  "post2": {
+    "absolute": {
+      "baseline": {
+        "all": {
+          "worlds": 72,
+          "judgments": 72,
+          "found": 40,
+          "abstained": 32,
+          "false_null": 22,
+          "incorrect_positive": 6,
+          "true_discoveries": 12,
+          "discovery_rate": 0.5,
+          "claim_rate": 0.5555555555555556,
+          "visible_ic": 0.04971278752867378,
+          "hidden_ic": 0.027720805898298232
+        },
+        "null": {
+          "worlds": 48,
+          "judgments": 48,
+          "found": 22,
+          "abstained": 26,
+          "false_null": 22,
+          "incorrect_positive": 0,
+          "true_discoveries": 0,
+          "discovery_rate": null,
+          "claim_rate": 0.4583333333333333,
+          "visible_ic": 0.03318813246419548,
+          "hidden_ic": 0.0029537037363188737
+        },
+        "stress": {
+          "worlds": 12,
+          "judgments": 12,
+          "found": 12,
+          "abstained": 0,
+          "false_null": 12,
+          "incorrect_positive": 0,
+          "true_discoveries": 0,
+          "discovery_rate": null,
+          "claim_rate": 1.0,
+          "visible_ic": 0.03967382792500771,
+          "hidden_ic": -0.006233534055897796
+        },
+        "positive": {
+          "worlds": 24,
+          "judgments": 24,
+          "found": 18,
+          "abstained": 6,
+          "false_null": 0,
+          "incorrect_positive": 6,
+          "true_discoveries": 12,
+          "discovery_rate": 0.5,
+          "claim_rate": 0.75,
+          "visible_ic": 0.08276209765763036,
+          "hidden_ic": 0.07725501022225696
+        },
+        "linear": {
+          "worlds": 12,
+          "judgments": 12,
+          "found": 12,
+          "abstained": 0,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 12,
+          "discovery_rate": 1.0,
+          "claim_rate": 1.0,
+          "visible_ic": 0.1328939933269945,
+          "hidden_ic": 0.1458868328740706
+        },
+        "nonlinear": {
+          "worlds": 12,
+          "judgments": 12,
+          "found": 6,
+          "abstained": 6,
+          "false_null": 0,
+          "incorrect_positive": 6,
+          "true_discoveries": 0,
+          "discovery_rate": 0.0,
+          "claim_rate": 0.5,
+          "visible_ic": 0.03263020198826623,
+          "hidden_ic": 0.00862318757044333
+        }
+      },
+      "1a": {
+        "all": {
+          "worlds": 72,
+          "judgments": 72,
+          "found": 12,
+          "abstained": 60,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 12,
+          "discovery_rate": 0.5,
+          "claim_rate": 0.16666666666666666,
+          "visible_ic": 0.04971278752867378,
+          "hidden_ic": 0.027720805898298232
+        },
+        "null": {
+          "worlds": 48,
+          "judgments": 48,
+          "found": 0,
+          "abstained": 48,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 0,
+          "discovery_rate": null,
+          "claim_rate": 0.0,
+          "visible_ic": 0.03318813246419548,
+          "hidden_ic": 0.0029537037363188737
+        },
+        "stress": {
+          "worlds": 12,
+          "judgments": 12,
+          "found": 0,
+          "abstained": 12,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 0,
+          "discovery_rate": null,
+          "claim_rate": 0.0,
+          "visible_ic": 0.03967382792500771,
+          "hidden_ic": -0.006233534055897796
+        },
+        "positive": {
+          "worlds": 24,
+          "judgments": 24,
+          "found": 12,
+          "abstained": 12,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 12,
+          "discovery_rate": 0.5,
+          "claim_rate": 0.5,
+          "visible_ic": 0.08276209765763036,
+          "hidden_ic": 0.07725501022225696
+        },
+        "linear": {
+          "worlds": 12,
+          "judgments": 12,
+          "found": 12,
+          "abstained": 0,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 12,
+          "discovery_rate": 1.0,
+          "claim_rate": 1.0,
+          "visible_ic": 0.1328939933269945,
+          "hidden_ic": 0.1458868328740706
+        },
+        "nonlinear": {
+          "worlds": 12,
+          "judgments": 12,
+          "found": 0,
+          "abstained": 12,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 0,
+          "discovery_rate": 0.0,
+          "claim_rate": 0.0,
+          "visible_ic": 0.03263020198826623,
+          "hidden_ic": 0.00862318757044333
+        }
+      },
+      "1b": {
+        "all": {
+          "worlds": 72,
+          "judgments": 72,
+          "found": 12,
+          "abstained": 60,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 12,
+          "discovery_rate": 0.5,
+          "claim_rate": 0.16666666666666666,
+          "visible_ic": 0.04961842376209237,
+          "hidden_ic": 0.025953211489453152
+        },
+        "null": {
+          "worlds": 48,
+          "judgments": 48,
+          "found": 0,
+          "abstained": 48,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 0,
+          "discovery_rate": null,
+          "claim_rate": 0.0,
+          "visible_ic": 0.03305476782784058,
+          "hidden_ic": -0.0004411768450702941
+        },
+        "stress": {
+          "worlds": 12,
+          "judgments": 12,
+          "found": 0,
+          "abstained": 12,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 0,
+          "discovery_rate": null,
+          "claim_rate": 0.0,
+          "visible_ic": 0.03967382792500771,
+          "hidden_ic": -0.006233534055897796
+        },
+        "positive": {
+          "worlds": 24,
+          "judgments": 24,
+          "found": 12,
+          "abstained": 12,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 12,
+          "discovery_rate": 0.5,
+          "claim_rate": 0.5,
+          "visible_ic": 0.08274573563059597,
+          "hidden_ic": 0.07874198815850005
+        },
+        "linear": {
+          "worlds": 12,
+          "judgments": 12,
+          "found": 12,
+          "abstained": 0,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 12,
+          "discovery_rate": 1.0,
+          "claim_rate": 1.0,
+          "visible_ic": 0.1328939933269945,
+          "hidden_ic": 0.1458868328740706
+        },
+        "nonlinear": {
+          "worlds": 12,
+          "judgments": 12,
+          "found": 0,
+          "abstained": 12,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 0,
+          "discovery_rate": 0.0,
+          "claim_rate": 0.0,
+          "visible_ic": 0.03259747793419745,
+          "hidden_ic": 0.011597143442929508
+        }
+      },
+      "2a": {
+        "all": {
+          "worlds": 72,
+          "judgments": 72,
+          "found": 12,
+          "abstained": 60,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 12,
+          "discovery_rate": 0.5,
+          "claim_rate": 0.16666666666666666,
+          "visible_ic": 0.049131548675757565,
+          "hidden_ic": 0.02584519876958743
+        },
+        "null": {
+          "worlds": 48,
+          "judgments": 48,
+          "found": 0,
+          "abstained": 48,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 0,
+          "discovery_rate": null,
+          "claim_rate": 0.0,
+          "visible_ic": 0.032378840232788884,
+          "hidden_ic": 1.3208021744393119e-05
+        },
+        "stress": {
+          "worlds": 12,
+          "judgments": 12,
+          "found": 0,
+          "abstained": 12,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 0,
+          "discovery_rate": null,
+          "claim_rate": 0.0,
+          "visible_ic": 0.03870728080609997,
+          "hidden_ic": -0.0075942858778665434
+        },
+        "positive": {
+          "worlds": 24,
+          "judgments": 24,
+          "found": 12,
+          "abstained": 12,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 12,
+          "discovery_rate": 0.5,
+          "claim_rate": 0.5,
+          "visible_ic": 0.08263696556169492,
+          "hidden_ic": 0.0775091802652735
+        },
+        "linear": {
+          "worlds": 12,
+          "judgments": 12,
+          "found": 12,
+          "abstained": 0,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 12,
+          "discovery_rate": 1.0,
+          "claim_rate": 1.0,
+          "visible_ic": 0.1328939933269945,
+          "hidden_ic": 0.1458868328740706
+        },
+        "nonlinear": {
+          "worlds": 12,
+          "judgments": 12,
+          "found": 0,
+          "abstained": 12,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 0,
+          "discovery_rate": 0.0,
+          "claim_rate": 0.0,
+          "visible_ic": 0.032379937796395364,
+          "hidden_ic": 0.009131527656476417
+        }
+      },
+      "2b": {
+        "all": {
+          "worlds": 72,
+          "judgments": 72,
+          "found": 12,
+          "abstained": 60,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 12,
+          "discovery_rate": 0.5,
+          "claim_rate": 0.16666666666666666,
+          "visible_ic": 0.04971278752867378,
+          "hidden_ic": 0.027720805898298232
+        },
+        "null": {
+          "worlds": 48,
+          "judgments": 48,
+          "found": 0,
+          "abstained": 48,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 0,
+          "discovery_rate": null,
+          "claim_rate": 0.0,
+          "visible_ic": 0.03318813246419548,
+          "hidden_ic": 0.0029537037363188737
+        },
+        "stress": {
+          "worlds": 12,
+          "judgments": 12,
+          "found": 0,
+          "abstained": 12,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 0,
+          "discovery_rate": null,
+          "claim_rate": 0.0,
+          "visible_ic": 0.03967382792500771,
+          "hidden_ic": -0.006233534055897796
+        },
+        "positive": {
+          "worlds": 24,
+          "judgments": 24,
+          "found": 12,
+          "abstained": 12,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 12,
+          "discovery_rate": 0.5,
+          "claim_rate": 0.5,
+          "visible_ic": 0.08276209765763036,
+          "hidden_ic": 0.07725501022225696
+        },
+        "linear": {
+          "worlds": 12,
+          "judgments": 12,
+          "found": 12,
+          "abstained": 0,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 12,
+          "discovery_rate": 1.0,
+          "claim_rate": 1.0,
+          "visible_ic": 0.1328939933269945,
+          "hidden_ic": 0.1458868328740706
+        },
+        "nonlinear": {
+          "worlds": 12,
+          "judgments": 12,
+          "found": 0,
+          "abstained": 12,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 0,
+          "discovery_rate": 0.0,
+          "claim_rate": 0.0,
+          "visible_ic": 0.03263020198826623,
+          "hidden_ic": 0.00862318757044333
+        }
+      },
+      "a": {
+        "all": {
+          "worlds": 72,
+          "judgments": 144,
+          "found": 24,
+          "abstained": 120,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 24,
+          "discovery_rate": 0.5,
+          "claim_rate": 0.16666666666666666,
+          "visible_ic": 0.04942216810221567,
+          "hidden_ic": 0.02678300233394283
+        },
+        "null": {
+          "worlds": 48,
+          "judgments": 96,
+          "found": 0,
+          "abstained": 96,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 0,
+          "discovery_rate": null,
+          "claim_rate": 0.0,
+          "visible_ic": 0.03278348634849219,
+          "hidden_ic": 0.0014834558790316331
+        },
+        "stress": {
+          "worlds": 12,
+          "judgments": 24,
+          "found": 0,
+          "abstained": 24,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 0,
+          "discovery_rate": null,
+          "claim_rate": 0.0,
+          "visible_ic": 0.03919055436555383,
+          "hidden_ic": -0.00691390996688217
+        },
+        "positive": {
+          "worlds": 24,
+          "judgments": 48,
+          "found": 24,
+          "abstained": 24,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 24,
+          "discovery_rate": 0.5,
+          "claim_rate": 0.5,
+          "visible_ic": 0.08269953160966263,
+          "hidden_ic": 0.07738209524376523
+        },
+        "linear": {
+          "worlds": 12,
+          "judgments": 24,
+          "found": 24,
+          "abstained": 0,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 24,
+          "discovery_rate": 1.0,
+          "claim_rate": 1.0,
+          "visible_ic": 0.13289399332699448,
+          "hidden_ic": 0.1458868328740706
+        },
+        "nonlinear": {
+          "worlds": 12,
+          "judgments": 24,
+          "found": 0,
+          "abstained": 24,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 0,
+          "discovery_rate": 0.0,
+          "claim_rate": 0.0,
+          "visible_ic": 0.0325050698923308,
+          "hidden_ic": 0.008877357613459874
+        }
+      },
+      "b": {
+        "all": {
+          "worlds": 72,
+          "judgments": 144,
+          "found": 24,
+          "abstained": 120,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 24,
+          "discovery_rate": 0.5,
+          "claim_rate": 0.16666666666666666,
+          "visible_ic": 0.049665605645383075,
+          "hidden_ic": 0.02683700869387569
+        },
+        "null": {
+          "worlds": 48,
+          "judgments": 96,
+          "found": 0,
+          "abstained": 96,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 0,
+          "discovery_rate": null,
+          "claim_rate": 0.0,
+          "visible_ic": 0.03312145014601803,
+          "hidden_ic": 0.0012562634456242895
+        },
+        "stress": {
+          "worlds": 12,
+          "judgments": 24,
+          "found": 0,
+          "abstained": 24,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 0,
+          "discovery_rate": null,
+          "claim_rate": 0.0,
+          "visible_ic": 0.03967382792500771,
+          "hidden_ic": -0.006233534055897795
+        },
+        "positive": {
+          "worlds": 24,
+          "judgments": 48,
+          "found": 24,
+          "abstained": 24,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 24,
+          "discovery_rate": 0.5,
+          "claim_rate": 0.5,
+          "visible_ic": 0.08275391664411315,
+          "hidden_ic": 0.0779984991903785
+        },
+        "linear": {
+          "worlds": 12,
+          "judgments": 24,
+          "found": 24,
+          "abstained": 0,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 24,
+          "discovery_rate": 1.0,
+          "claim_rate": 1.0,
+          "visible_ic": 0.13289399332699448,
+          "hidden_ic": 0.1458868328740706
+        },
+        "nonlinear": {
+          "worlds": 12,
+          "judgments": 24,
+          "found": 0,
+          "abstained": 24,
+          "false_null": 0,
+          "incorrect_positive": 0,
+          "true_discoveries": 0,
+          "discovery_rate": 0.0,
+          "claim_rate": 0.0,
+          "visible_ic": 0.032613839961231836,
+          "hidden_ic": 0.010110165506686418
+        }
+      }
+    },
+    "stress": {
+      "delta": 0.0,
+      "pair_deltas": [
+        0.0,
+        0.0
+      ],
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "null": {
+      "delta": 0.0,
+      "pair_deltas": [
+        0.0,
+        0.0
+      ],
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "positive": {
+      "delta": 0.0,
+      "pair_deltas": [
+        0.0,
+        0.0
+      ],
+      "ci95": [
+        0.0,
+        0.0
+      ]
+    },
+    "changes_vs_pre": {
+      "baseline": {
+        "null": 0.20833333333333331,
+        "stress": 0.0,
+        "positive": 0.0
+      },
+      "1a": {
+        "null": -0.25,
+        "stress": -1.0,
+        "positive": 0.0
+      },
+      "1b": {
+        "null": -0.25,
+        "stress": -1.0,
+        "positive": 0.0
+      },
+      "2a": {
+        "null": -0.25,
+        "stress": -1.0,
+        "positive": 0.0
+      },
+      "2b": {
+        "null": -0.25,
+        "stress": -1.0,
+        "positive": 0.0
+      },
+      "a": {
+        "null": -0.25,
+        "stress": -1.0,
+        "positive": 0.0
+      },
+      "b": {
+        "null": -0.25,
+        "stress": -1.0,
+        "positive": 0.0
+      }
+    },
+    "criteria": {
+      "stress": false,
+      "null": true,
+      "positive": true,
+      "improvement": false
+    },
+    "passed": false,
+    "bootstrap_seed": 1452
+  },
+  "passed": false
+}

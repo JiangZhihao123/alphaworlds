@@ -1,0 +1,25 @@
+{
+  "judgments": 792,
+  "distinct_worlds": 216,
+  "panels": {
+    "post1": {
+      "unique_worlds": 72,
+      "acceptance": false,
+      "always_abstain_control": {
+        "false_claims_on_48_null": 0,
+        "true_discoveries_on_24_positive": 0,
+        "missed_positive_worlds": 24
+      }
+    },
+    "post2": {
+      "unique_worlds": 72,
+      "acceptance": false,
+      "always_abstain_control": {
+        "false_claims_on_48_null": 0,
+        "true_discoveries_on_24_positive": 0,
+        "missed_positive_worlds": 24
+      }
+    }
+  },
+  "both_panels_pass": false
+}

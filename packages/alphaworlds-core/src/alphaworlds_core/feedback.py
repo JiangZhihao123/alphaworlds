@@ -30,9 +30,7 @@ def _reveal_expression(node: dict) -> dict:
         raise ScoringDataError("invalid generated truth expression")
     out = {"op": node["op"]}
     if "name" in node:
-        if not isinstance(node["name"], str) or not re.fullmatch(
-            r"feature_[A-Za-z0-9_]{1,64}", node["name"]
-        ):
+        if not isinstance(node["name"], str) or not re.fullmatch(r"feature_[A-Za-z0-9_]{1,64}", node["name"]):
             raise ScoringDataError("invalid generated feature name")
         out["name"] = node["name"]
     for k in ("bars", "window", "value", "lower", "upper", "low", "high"):
@@ -100,24 +98,13 @@ def training_feedback(*, mode: str, truth: dict, result: dict) -> dict:
     if mode != "training":
         raise TruthUnavailable("truth is available only for completed training")
     family = truth["family"]
-    if family not in (
-        "null",
-        "linear",
-        "nonlinear",
-        "interaction",
-        "conditional",
-        "dynamic",
-    ):
+    if family not in ("null", "linear", "nonlinear", "interaction", "conditional", "dynamic"):
         raise ScoringDataError("unknown truth family")
-    if (family != "null") != result["has_target"] or truth.get(
-        "has_signal", result["has_target"]
-    ) != result["has_target"]:
+    if (family != "null") != result["has_target"] or truth.get("has_signal", result["has_target"]) != result[
+        "has_target"
+    ]:
         raise ScoringDataError("world truth and scoring label disagree")
-    scope = (
-        "conditional_mean"
-        if result["world_type"] == "controlled"
-        else "injected_component_only"
-    )
+    scope = "conditional_mean" if result["world_type"] == "controlled" else "injected_component_only"
     ground = {
         "family": family,
         "has_target": result["has_target"],
@@ -130,40 +117,18 @@ def training_feedback(*, mode: str, truth: dict, result: dict) -> dict:
 
     rho = result["metrics"]["recovery_pearson"]
     if rho["value"] is None:
-        diagnosis = [
-            {
-                "code": "RECOVERY_UNAVAILABLE",
-                "metric": "recovery_pearson",
-                "reason": rho["reason"],
-            }
-        ]
+        diagnosis = [{"code": "RECOVERY_UNAVAILABLE", "metric": "recovery_pearson", "reason": rho["reason"]}]
     else:
-        code = (
-            "NEGATIVE_SIGNED_RECOVERY"
-            if rho["value"] < 0
-            else "MEASURED_SIGNED_RECOVERY"
-        )
-        diagnosis = [
-            {"code": code, "metric": "recovery_pearson", "value": rho["value"]}
-        ]
-    diagnosis.append(
-        {"code": result["interpretation"].upper(), "decision": result["decision"]}
-    )
-    limitations = [
-        "The submitted experiment history has not been independently verified."
-    ]
+        code = "NEGATIVE_SIGNED_RECOVERY" if rho["value"] < 0 else "MEASURED_SIGNED_RECOVERY"
+        diagnosis = [{"code": code, "metric": "recovery_pearson", "value": rho["value"]}]
+    diagnosis.append({"code": result["interpretation"].upper(), "decision": result["decision"]})
+    limitations = ["The submitted experiment history has not been independently verified."]
     if result["calibration_status"] == "uncalibrated":
-        limitations.append(
-            "Formal discovery evidence thresholds are uncalibrated for this evaluation."
-        )
+        limitations.append("Formal discovery evidence thresholds are uncalibrated for this evaluation.")
     elif result["has_target"] and result["detectable_target"] is None:
-        limitations.append(
-            "The evaluation rule has no detectable-target qualification for this stratum."
-        )
+        limitations.append("The evaluation rule has no detectable-target qualification for this stratum.")
     if scope == "injected_component_only":
-        limitations.append(
-            "The paired background can contain additional unknown directional signals."
-        )
+        limitations.append("The paired background can contain additional unknown directional signals.")
     evaluation = {
         k: result[k]
         for k in (

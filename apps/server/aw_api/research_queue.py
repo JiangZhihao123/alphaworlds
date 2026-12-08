@@ -299,8 +299,6 @@ def finish_evaluation(job_id: UUID, lease_token: UUID, *, private_result: dict,
                 raise ValueError("Expected a training feedback projection.")
             allowed = ("schema_version", "mode", "ground_truth", "evaluation", "diagnosis", "limitations")
             safe = {key: training_feedback[key] for key in allowed}
-            if "validation_check" in training_feedback:
-                safe["validation_check"] = training_feedback["validation_check"]
             query(conn, """
                 INSERT INTO training_reports(evaluation_id,assignment_id,feedback) VALUES (:target,:assignment,:feedback)
             """, target=job["target_id"], assignment=row["assignment_id"], feedback=jsonb(safe))

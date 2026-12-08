@@ -14,6 +14,7 @@ from alphaworlds_core.dsl import FEATURE_COLUMNS
 from alphaworlds_core.feedback import training_feedback
 from alphaworlds_core.scoring import fit_training_scale, score_submission
 from alphaworlds_core.worlds import generate_controlled
+from validation_candidate import _validation_check
 HERE = Path(__file__).resolve().parent
 
 
@@ -48,6 +49,8 @@ def prepare(output: Path, pair: int):
             training_scale=fit_training_scale(forecasts(obs.head(256))),
         )
         feedback = training_feedback(mode="training", truth=world.truth, result=result)
+        limitations = feedback.pop("limitations")
+        feedback.update(validation_check=_validation_check(result), limitations=limitations)
         # Both receive the same original feature claim beside the sealed feedback.
         payload = {"claimed_features": list(map(int, claimed)), "training_feedback": feedback}
         (output / "new" / f"{j:02}.json").write_text(json.dumps(payload, allow_nan=False))

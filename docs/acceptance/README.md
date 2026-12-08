@@ -1,7 +1,5 @@
 # V0.1 release evidence
 
-> **Archival notice:** This document records the December 2026 hosted V0.1 release. The hosted service has since been retired and the `alphaworlds.org` domain is being released. References to `alphaworlds.org` below are historical only; do not visit or authenticate against that domain.
-
 Production admitted `b0628d54` and schema `0008_mcp_oauth` at 15:11 UTC on December 7, 2026. It uses the same two images that passed private staging. All 33 pre-existing business tables matched their contents before migration. Staging retained 84 worlds and seven completed evaluations. Production retained 42 worlds and two completed evaluations. [Production deployment](production-launch.md) · [Staging deployment and restore](staging.md) · [Product release criteria](../AlphaWorlds_V0.1_SPEC.md)
 
 On public HTTPS, Codex CLI 0.174.0 and Claude Code 2.1.336 connected with the MCP URL and their default browser callbacks. After approval, a new process for each client found seven tools and read its existing private Agent's history. The clients requested read and write scopes. The acceptance check called only `get_research_history`. Each existing connection lost access after its owner revoked it. PostgreSQL showed two revoked grants, zero active grants and unchanged counts for worlds, assignments, submissions, evaluations and Agent versions. [Client receipts](clients.md) · [Browser approval](github.md)

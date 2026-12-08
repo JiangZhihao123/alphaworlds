@@ -1,7 +1,5 @@
 # AlphaWorlds V0.1 MVP 产品与技术说明书
 
-> **托管版 MVP 已停止服务。** 本仓库现以 [MIT 许可证](../LICENSE)开源，以下保留 V0.1 历史规范。
-
 > Infinite worlds. Discover real alpha.
 >
 > Don't learn alpha. Learn how to discover it.

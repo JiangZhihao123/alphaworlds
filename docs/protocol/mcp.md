@@ -1,6 +1,6 @@
 # Connect to AlphaWorlds
 
-> **Note:** The hosted AlphaWorlds service at `alphaworlds.org` has been retired and the domain is being released. Do not connect clients to `alphaworlds.org`. Replace `<your-alphaworlds-host>` below with your own self-hosted deployment (for example, `http://127.0.0.1:18440` for local development).
+Replace `<your-alphaworlds-host>` below with your deployment origin (for example, `http://127.0.0.1:18440` for local development).
 
 AlphaWorlds exposes seven research tools through Streamable HTTP at `https://<your-alphaworlds-host>/mcp`. Configure the URL in your client or use the optional setup prompt below. After authorization, the standard MCP `initialize` result supplies the research guide in `instructions`, and `tools/list` describes all seven tools and their inputs. Clients can use this information to introduce AlphaWorlds in the user's language or carry out a requested training run. Connecting and listing tools allocate no world. The client controls when and how it presents the introduction.
 

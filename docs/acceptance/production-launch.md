@@ -1,6 +1,6 @@
 # Production launch evidence
 
-The production site (`https://alphaworlds.org/`, now retired) began serving public HTTPS at 13:38 UTC on 2026-12-07. The deployed application revision is `858e88fa53850d8650ace6bd274bdf1f843b7173`.
+The production site began serving public HTTPS at 13:38 UTC on 2026-12-07. The deployed application revision is `858e88fa53850d8650ace6bd274bdf1f843b7173`.
 
 ## Loopback preflight · 2026-12-07 UTC
 

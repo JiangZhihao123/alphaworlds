@@ -1,7 +1,5 @@
 # AC-01 · GitHub identity on staging
 
-> **Historical record:** The hosted staging and `alphaworlds.org` production deployments and OAuth apps recorded below have been retired.
-
 AC-01 passed on 2026-12-07 (UTC) against the us-2 staging release `d9d4f10c385ccd8ce03d733efc3f538bf585154e`, schema `0004_execution`, through `http://127.0.0.1:18440` over the loopback SSH tunnel.
 
 ## Observed

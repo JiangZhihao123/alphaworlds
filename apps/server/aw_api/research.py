@@ -9,7 +9,8 @@ from fastapi.encoders import jsonable_encoder
 from pydantic import ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 
-from alphaworlds_core.scoring_contracts import EVALUATOR_VERSION
+from alphaworlds_core.predictor import validate_expression
+from alphaworlds_core.scoring_contracts import EVALUATOR_VERSION, InvalidSubmission
 
 from . import research_reads as reads
 from . import storage
@@ -108,15 +109,22 @@ def _get_world(conn, agent, args, settings):
     if args.mode == "blind":
         world_id, batch_id, evaluator = _blind_member(conn, agent["id"], agent["owner_id"], version, world_type, settings["cohort_size"])
     else:
-        world_id = query(conn, """
-            SELECT w.id FROM worlds w JOIN world_families f ON f.id=w.family_id
-            WHERE w.status='ready' AND w.mode='training' AND w.world_type=:world_type
+        candidate = query(conn, """
+            SELECT w.id,w.world_type FROM worlds w JOIN world_families f ON f.id=w.family_id
+            WHERE w.status='ready' AND w.mode='training'
                 AND w.rule_version=:evaluator AND f.enabled
                 AND NOT EXISTS (SELECT 1 FROM assignments a WHERE a.agent_id=:agent AND a.world_id=w.id)
-            ORDER BY w.id LIMIT 1
-        """, world_type=world_type, evaluator=EVALUATOR_VERSION, agent=agent["id"]).scalar()
-        if world_id is None:
-            raise no_world()
+            ORDER BY (w.world_type=:world_type) DESC,w.id LIMIT 1
+        """, world_type=world_type, evaluator=EVALUATOR_VERSION, agent=agent["id"]).one_or_none()
+        if candidate is None:
+            raise ServiceError("NO_WORLD_AVAILABLE", "No unseen training world is ready. "
+                               "Check research history for unfinished training and resume by assignment_id.",
+                               retryable=True, retry_after_seconds=30)
+        if args.world_type is not None and candidate.world_type != args.world_type:
+            raise ServiceError("NO_WORLD_AVAILABLE", f"No unseen {world_type} training world is ready. "
+                               f"Request world_type={candidate.world_type} with a new request_id if the user "
+                               "is open to either training domain.", retryable=True, retry_after_seconds=30)
+        world_id, world_type = candidate
     assignment_id = query(conn, """
         INSERT INTO assignments(agent_id,agent_version_id,world_id,mode,world_type,evaluator_version,batch_id)
         VALUES (:agent,:version,:world,:mode,:world_type,:evaluator,:batch) RETURNING id
@@ -137,6 +145,11 @@ def _submit(conn, agent, args, settings):
     check_evaluation_capacity(conn, agent["id"], settings)
     checksum = None
     if args.predictor is not None:
+        if args.predictor.kind == "expression":
+            try:
+                validate_expression(args.predictor.expression)
+            except InvalidSubmission as exc:
+                raise ServiceError("INVALID_SUBMISSION", f"Fix the expression and submit again: {exc}.") from None
         body = canonical_json(args.predictor.model_dump(mode="json"))
         checksum = sha256(body).hexdigest()
         lock_predictor(conn, checksum)

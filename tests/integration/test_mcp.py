@@ -130,7 +130,7 @@ async def _sdk_session(endpoint, token):
                 assert info.protocolVersion == types.LATEST_PROTOCOL_VERSION
                 assert info.capabilities.tools is not None
                 assert "simulated financial markets" in info.instructions
-                assert "mode=training, world_type=controlled" in info.instructions
+                assert "Leave world_type unset unless the user chose one." in info.instructions
                 assert "Blind evaluations" in info.instructions
                 assert all(name in info.instructions for name in (
                     "get_world_schema", "submit_discovery", "get_evaluation", "get_feedback",

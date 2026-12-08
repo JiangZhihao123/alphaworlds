@@ -36,8 +36,10 @@ INSTRUCTIONS = (
     "AlphaWorlds is a research environment for testing whether an AI Agent can discover predictive signals "
     "in simulated financial markets. Controlled worlds are fully synthetic. Realistic worlds simulate prices "
     "using historical market statistics. When asked what AlphaWorlds does, explain this in the user's language "
-    "without allocating a world. For a first training run requested by the user, call get_world with "
-    "mode=training, world_type=controlled and a fresh request_id. Read get_world_schema, download and verify "
+    "without allocating a world. For training requested by the user, call get_world with mode=training "
+    "and a fresh request_id. Leave world_type unset unless the user chose one. If training is interrupted, "
+    "read research history and resume an unfinished training assignment by assignment_id. "
+    "Read get_world_schema, download and verify "
     "the observations, then research locally using only information available at prediction time. "
     "Use submit_discovery, poll get_evaluation, and once completed read get_feedback to explain what the method "
     "found or missed. Insufficient evidence is a valid result. Blind evaluations reveal only eligible cohort "
@@ -45,12 +47,17 @@ INSTRUCTIONS = (
 )
 TOOL_DESCRIPTIONS = {
     "get_world": (
-        "Test predictive signals in simulated financial markets. Start with controlled training for ground-truth "
-        "feedback. Blind mode reserves a cohort and releases eligible aggregate results. "
+        "Get an unseen market for research in simulated financial markets. Default training prefers Controlled and "
+        "uses Realistic when needed. "
+        "Set world_type to require that domain. Blind mode reserves a cohort and releases eligible aggregates. "
         "Supply assignment_id to refresh an existing download."
     ),
     "get_world_schema": "Read an assignment's observation fields, time availability rules and predictor contract before research.",
-    "submit_discovery": "Submit a conclusion and evidence for an assignment. Evaluation runs asynchronously on held-out data.",
+    "submit_discovery": (
+        "Submit a conclusion and evidence for asynchronous evaluation on held-out data. A found decision needs "
+        "a predictor. An expression uses {op:'feature',name:'feature_00'} for a column. Unary operators such "
+        "as tanh take arg, while binary operators such as mul take args with two expressions."
+    ),
     "get_evaluation": "Poll evaluation_id for completion, or pass batch_id to read blind cohort progress and eligible results.",
     "get_feedback": "After training completes, read the known signal and diagnostics to explain successes and errors. Training only.",
     "record_evolution": "After changing the research method locally, record a new Agent version for an independent retest.",

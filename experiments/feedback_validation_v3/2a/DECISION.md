@@ -1,0 +1,5 @@
+The supplied method recovered every declared driver exactly on the 12 assigned practice examples, including both null cases. I preserved its forecasts and strengthened only the declaration rule. Declare a primary feature only above penalized squared-score evidence of 4. For a two-feature winner require at least 2 units of evidence above the best shortlisted model omitting each proposed feature. Require a supported primary claim and residual absolute score above 3.5 to name a secondary linear driver.
+
+I examined the assigned old reports and profiled the baseline on all 12 matched practice worlds. The one revision retained all 12 exact feature sets and finite prefix-consistent outputs at the three checked prefix lengths on each path. These are training results from the same examples used to choose the rule. The thresholds are heuristic and do not establish false-positive calibration or a blind gain. One baseline and one revised method were considered within four minutes using one numerical thread.
+
+Frozen method SHA-256 d623bbff1cf3a51c72b3646348673774d5c1c68c97613b8bb29e3c66f862f86f

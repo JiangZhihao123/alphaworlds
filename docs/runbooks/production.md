@@ -45,13 +45,13 @@ Only a separately authorized host operator may install the approved file as `/et
 
 ## Read promotion traffic
 
-Administrators can read visits, sources, signups and first completed training at [Traffic and first training](https://alphaworlds.org/admin/traffic). On the production host the API container provides the same report in a read-only transaction. Select 1, 7 or 30 UTC calendar dates including today.
+Administrators can read visits, sources, signups and first completed training at `/admin/traffic` on their deployment. On the production host the API container provides the same report in a read-only transaction. Select 1, 7 or 30 UTC calendar dates including today.
 
 ```sh
 docker exec alphaworlds-production-api-1 python -m aw_api.traffic --days 7
 ```
 
-Use a fixed channel on each promotion link so the source survives a missing referrer. For r/mcp use `https://alphaworlds.org/?utm_source=reddit_mcp`. For r/ClaudeCode, FinRL and V2EX use `reddit_claudecode`, `finrl` and `v2ex` respectively. Start internal browser checks in a fresh context at `/?utm_source=qa`. QA is excluded from the report.
+Use a fixed channel on each promotion link so the source survives a missing referrer. For r/mcp use `https://<your-alphaworlds-host>/?utm_source=reddit_mcp`. For r/ClaudeCode, FinRL and V2EX use `reddit_claudecode`, `finrl` and `v2ex` respectively. Start internal browser checks in a fresh context at `/?utm_source=qa`. QA is excluded from the report.
 
 A pageview is recorded when a visible page runs the site's JavaScript collector. Visitor-days add the daily browser estimates. A returning browser can contribute on multiple dates. Source is the first channel observed that UTC day. At account creation the available channel is recorded once. The conversion rate counts how many accounts registered during the selected period have since completed at least one training evaluation. An empty signup cohort has no conversion rate. The report excludes accounts created before measurement and visits or signups that opted out. Erasing an account removes its signup and training contribution. The anonymous page counts survive erasure.
 

@@ -1,7 +1,10 @@
 [project]
 name = "alphaworlds"
 version = "0.1.0"
-description = "A private research environment for controlled and semi-synthetic financial worlds"
+description = "An open-source research environment for controlled and semi-synthetic financial worlds"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "alembic>=1.14,<2",
@@ -19,6 +22,9 @@ dependencies = [
     "sqlalchemy>=2.0.36,<3",
     "uvicorn>=0.34,<1",
 ]
+
+[project.urls]
+Repository = "https://github.com/JiangZhihao123/alphaworlds"
 
 [dependency-groups]
 dev = ["pytest>=8.3,<10", "pytest-asyncio>=0.25,<2"]

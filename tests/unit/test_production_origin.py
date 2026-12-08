@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 warnings = runpy.run_path(str(Path(__file__).resolve().parents[2] / "infra/production/check-origin"))["duplicate_warnings"]
-host = "alphaworlds.org"
+host = "alphaworlds.example"
 duplicate = 'conflicting server name "other.example" on 0.0.0.0:443, ignored'
 
 
@@ -20,7 +20,7 @@ def test_compare_duplicate_messages_including_multiplicity():
 
 @pytest.mark.parametrize("diagnostic", [
     f"[warn] {duplicate.replace('other.example', host)}",
-    f"[warn] {duplicate.replace('other.example', '*.org')}",
+    f"[warn] {duplicate.replace('other.example', '*.example')}",
     f"[warn] {duplicate.replace('other.example', 'alphaworlds.*')}",
     "[warn] protocol options redefined",
     "[warn]",

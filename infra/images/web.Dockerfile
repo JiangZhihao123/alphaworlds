@@ -5,6 +5,8 @@ FROM base AS build
 COPY apps/web/package.json apps/web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY apps/web/ ./
+ARG AW_SITE_ORIGIN=https://alphaworlds.example
+ENV AW_SITE_ORIGIN=${AW_SITE_ORIGIN}
 RUN mkdir -p public && npm run build
 FROM base AS runtime
 ENV NODE_ENV=production PORT=3000 HOSTNAME=0.0.0.0

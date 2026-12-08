@@ -1,6 +1,6 @@
 import { expect, test } from "../../apps/web/playwright";
 
-const origin = "https://alphaworlds.org";
+const origin = (process.env.AW_SITE_ORIGIN || "https://alphaworlds.example").replace(/\/+$/, "");
 const paths = ["/", "/connect", "/docs", "/research", "/worlds"];
 const canonicalUrls = paths.map((path) => origin + path);
 

@@ -1,6 +1,6 @@
 # Production launch evidence
 
-The [production site](https://alphaworlds.org/) began serving public HTTPS at 13:38 UTC on 2026-12-07. The deployed application revision is `858e88fa53850d8650ace6bd274bdf1f843b7173`.
+The production site (`https://alphaworlds.org/`, now retired) began serving public HTTPS at 13:38 UTC on 2026-12-07. The deployed application revision is `858e88fa53850d8650ace6bd274bdf1f843b7173`.
 
 ## Loopback preflight · 2026-12-07 UTC
 
@@ -88,4 +88,4 @@ In the first run Chrome passed the navigation test. Three Playwright API request
 
 2026-12-07 16:44:38 至 16:44:49 UTC，独立 Chrome 从正式站首页的 QA 推广链接进入 Connect。本站统计接口对两次上报均返回 204。生产库把两页归到同一个 QA 来源，合计 2 次浏览、1 个访客日。每日标记带有 `Secure`、`HttpOnly` 和 `SameSite=Lax`，到下一个 UTC 零时过期。访问隐私页及带 DNT/GPC 请求头的浏览未增加访客日或浏览量，后者没有收到 Cookie。本次浏览的网页请求均发往本站。
 
-16:45:01 UTC，生产只读角色回读最近 7 个 UTC 日期的报表，浏览量、访客日、Connect 浏览量、注册数和完成首训的账号数均为 0。匿名报表接口返回 401 并禁止缓存，管理员页面没有输出统计表。生产环境现有账号为普通用户，此次通过运维只读命令核对汇总。已复核公开隐私说明、五页站点地图、Connect 提示词和 MCP OAuth 发现地址。[正式站隐私说明](https://alphaworlds.org/privacy#traffic)
+16:45:01 UTC，生产只读角色回读最近 7 个 UTC 日期的报表，浏览量、访客日、Connect 浏览量、注册数和完成首训的账号数均为 0。匿名报表接口返回 401 并禁止缓存，管理员页面没有输出统计表。生产环境现有账号为普通用户，此次通过运维只读命令核对汇总。已复核公开隐私说明（原 `/privacy#traffic`）、五页站点地图、Connect 提示词和 MCP OAuth 发现地址。

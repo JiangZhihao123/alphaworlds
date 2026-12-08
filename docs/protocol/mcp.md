@@ -1,8 +1,10 @@
 # Connect to AlphaWorlds
 
-AlphaWorlds exposes seven research tools through Streamable HTTP at `https://alphaworlds.org/mcp`. Configure the URL in your client or use the optional setup prompt below. After authorization, the standard MCP `initialize` result supplies the research guide in `instructions`, and `tools/list` describes all seven tools and their inputs. Clients can use this information to introduce AlphaWorlds in the user's language or carry out a requested training run. Connecting and listing tools allocate no world. The client controls when and how it presents the introduction.
+> **Note:** The hosted AlphaWorlds service at `alphaworlds.org` has been retired and the domain is being released. Do not connect clients to `alphaworlds.org`. Replace `<your-alphaworlds-host>` below with your own self-hosted deployment (for example, `http://127.0.0.1:18440` for local development).
 
-> Add https://alphaworlds.org/mcp as a remote MCP server, start browser authorization, and list its research tools after I approve.
+AlphaWorlds exposes seven research tools through Streamable HTTP at `https://<your-alphaworlds-host>/mcp`. Configure the URL in your client or use the optional setup prompt below. After authorization, the standard MCP `initialize` result supplies the research guide in `instructions`, and `tools/list` describes all seven tools and their inputs. Clients can use this information to introduce AlphaWorlds in the user's language or carry out a requested training run. Connecting and listing tools allocate no world. The client controls when and how it presents the introduction.
+
+> Add https://<your-alphaworlds-host>/mcp as a remote MCP server, start browser authorization, and list its research tools after I approve.
 
 ## Browser authorization
 
@@ -11,13 +13,13 @@ Codex and Claude Code discover the authorization server from the MCP URL. Sign i
 For Codex, add the URL and follow the authorization prompt. To start or repeat login for an existing entry, run `codex mcp login alphaworlds`. [Codex MCP configuration](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)
 
 ```sh
-codex mcp add alphaworlds --url https://alphaworlds.org/mcp
+codex mcp add alphaworlds --url https://<your-alphaworlds-host>/mcp
 ```
 
 For Claude Code, add the HTTP server and start login, or choose **Authenticate** from its `/mcp` menu. [Claude Code MCP configuration](https://code.claude.com/docs/en/mcp)
 
 ```sh
-claude mcp add --transport http alphaworlds https://alphaworlds.org/mcp
+claude mcp add --transport http alphaworlds https://<your-alphaworlds-host>/mcp
 claude mcp login alphaworlds
 ```
 
@@ -33,7 +35,7 @@ Add the server to your Codex `config.toml`. [Codex MCP configuration](https://le
 
 ```toml
 [mcp_servers.alphaworlds]
-url = "https://alphaworlds.org/mcp"
+url = "https://<your-alphaworlds-host>/mcp"
 bearer_token_env_var = "ALPHAWORLDS_MCP_TOKEN"
 ```
 
@@ -46,7 +48,7 @@ Add this server to the project's `.mcp.json` and approve the server when Claude 
   "mcpServers": {
     "alphaworlds": {
       "type": "http",
-      "url": "https://alphaworlds.org/mcp",
+      "url": "https://<your-alphaworlds-host>/mcp",
       "headers": {"Authorization": "Bearer ${ALPHAWORLDS_MCP_TOKEN}"}
     }
   }
@@ -69,7 +71,7 @@ from mcp.client.streamable_http import streamable_http_client
 async def main():
     headers = {"Authorization": f"Bearer {os.environ['ALPHAWORLDS_MCP_TOKEN']}"}
     async with httpx.AsyncClient(headers=headers) as http:
-        async with streamable_http_client("https://alphaworlds.org/mcp", http_client=http) as (read, write, _):
+        async with streamable_http_client("https://<your-alphaworlds-host>/mcp", http_client=http) as (read, write, _):
             async with ClientSession(read, write) as session:
                 await session.initialize()
                 tools = await session.list_tools()
@@ -103,7 +105,7 @@ Successful tool results carry `ok: true`, `schema_version`, `trace_id`, and `dat
 
 The HTTP 401 Bearer challenge identifies `/.well-known/oauth-protected-resource/mcp`. The origin-level `/.well-known/oauth-protected-resource` returns the same resource metadata. Its authorization server publishes `/.well-known/oauth-authorization-server`, with `/register`, `/authorize`, `/token` and `/revoke`. The SDK uses dynamic registration for native loopback clients. Supported client authentication methods are `none` and `client_secret_post`. The server does not fetch client-provided metadata URLs. [MCP authorization specification](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization)
 
-Use an HTTP loopback callback on `127.0.0.1`, `[::1]` or `localhost`, with path `/callback` or the registered `/callback/<id>`. The website and callback must use different hostnames because browser cookies are shared across a host’s ports. The public site at `alphaworlds.org` supports each of these loopback hosts. A client may change the loopback port between logins. The code exchange must repeat the exact callback used for that authorization. Authorization requests require an explicit S256 challenge and the canonical `resource`. The code exchange requires that same resource. A refresh may omit the resource to retain the existing audience. Both success and cancellation return `state` and the discovered issuer in `iss`. [Native OAuth redirects](https://www.rfc-editor.org/rfc/rfc8252#section-7.3) · [Resource indicators](https://www.rfc-editor.org/rfc/rfc8707) · [Issuer identification](https://www.rfc-editor.org/rfc/rfc9207)
+Use an HTTP loopback callback on `127.0.0.1`, `[::1]` or `localhost`, with path `/callback` or the registered `/callback/<id>`. The website and callback must use different hostnames because browser cookies are shared across a host’s ports. A public HTTPS origin supports each of these loopback hosts. A client may change the loopback port between logins. The code exchange must repeat the exact callback used for that authorization. Authorization requests require an explicit S256 challenge and the canonical `resource`. The code exchange requires that same resource. A refresh may omit the resource to retain the existing audience. Both success and cancellation return `state` and the discovered issuer in `iss`. [Native OAuth redirects](https://www.rfc-editor.org/rfc/rfc8252#section-7.3) · [Resource indicators](https://www.rfc-editor.org/rfc/rfc8707) · [Issuer identification](https://www.rfc-editor.org/rfc/rfc9207)
 
 Browser requests expire in 10 minutes and codes in 5 minutes. An access token lasts up to one hour. A refresh token lasts up to 30 days since the last exchange, bounded by the 90-day Agent credential. Each refresh rotates both tokens. Replaying a spent refresh token revokes the grant. Requests recheck the consenting account, Agent, credential, audience and scopes. A client can narrow its permissions on refresh. Deletion, a ban or credential revocation prevents subsequent use of the grant. Only credential digests are persisted.
 
@@ -111,7 +113,7 @@ The browser consent path is `/oauth/consent`. The page binds the pending request
 
 ## Deployment and compatibility checks
 
-When testing through the staging SSH tunnel at `http://127.0.0.1:18440`, use a callback on `localhost` to keep the website session on its own hostname. In an isolated Codex CLI 0.174.0 profile, set `mcp_oauth_callback_url` to `http://localhost:<port>/callback` and `mcp_oauth_callback_port` to the same available port. Claude Code 2.1.336 uses `localhost` by default. On the public `https://alphaworlds.org` origin, both clients can use their default callback settings.
+When testing through the staging SSH tunnel at `http://127.0.0.1:18440`, use a callback on `localhost` to keep the website session on its own hostname. In an isolated Codex CLI 0.174.0 profile, set `mcp_oauth_callback_url` to `http://localhost:<port>/callback` and `mcp_oauth_callback_port` to the same available port. Claude Code 2.1.336 uses `localhost` by default. On a public HTTPS origin, both clients can use their default callback settings.
 
 Set `PUBLIC_BASE_URL` to the public HTTPS origin. The gateway must preserve the public `Host` and forward `Origin` and `Authorization` on `/mcp`. Native clients may omit `Origin`. A supplied origin must match the configured origin. Invalid origins receive 403 and invalid hosts receive 421. The slash variant returns 404. The transport responds with JSON over POST, uses no MCP session ID, and sets `Cache-Control: no-store`. Use the assignment ID and mutation request IDs to resume research after disconnects. [MCP transport specification](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)
 
@@ -130,8 +132,8 @@ uv run --locked pytest -q tests/integration/test_mcp_oauth_native.py
 For the manual bearer path, run the native client probes against the isolated endpoint. They use disposable client configurations and execute no model turns. The Codex probe discovers tools and calls research history through the local app server. The Claude Code probe uses its native MCP health check.
 
 ```sh
-uv run --locked python scripts/mcp_client_probe.py codex https://alphaworlds.org/mcp
-uv run --locked python scripts/mcp_client_probe.py claude https://alphaworlds.org/mcp
+uv run --locked python scripts/mcp_client_probe.py codex https://<your-alphaworlds-host>/mcp
+uv run --locked python scripts/mcp_client_probe.py claude https://<your-alphaworlds-host>/mcp
 ```
 
 | Client | Version | Verification | Research acceptance |

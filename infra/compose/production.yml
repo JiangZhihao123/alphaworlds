@@ -42,7 +42,9 @@ services:
     cpus: 0.30
     mem_limit: 224m
     restart: unless-stopped
-    environment: {INTERNAL_API_URL: "http://api:8000"}
+    environment:
+      INTERNAL_API_URL: "http://api:8000"
+      AW_SITE_ORIGIN: https://${AW_PROD_HOST:?missing approved canonical hostname}
     ports: ["127.0.0.1:18542:3000"]
     healthcheck:
       test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/',{signal:AbortSignal.timeout(3000)}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]

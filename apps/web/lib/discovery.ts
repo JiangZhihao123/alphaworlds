@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 
-export const siteOrigin = "https://alphaworlds.org";
+export const siteOrigin = (process.env.AW_SITE_ORIGIN || "https://alphaworlds.example").replace(/\/+$/, "");
 export const publicPages = {
   "/": {
     title: "Testing AI agents for financial signal discovery",

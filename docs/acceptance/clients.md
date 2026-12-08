@@ -1,10 +1,12 @@
 # Native research client acceptance
 
+> **Historical record:** The hosted `alphaworlds.org` deployment referenced in the receipts below has been retired and the domain is being released. Do not connect MCP clients to `alphaworlds.org`.
+
 Codex CLI 0.174.0 and Claude Code 2.1.336 each completed AC-02 and AC-08 on local integration and on us-2 staging on 2026-12-07 UTC. Each CLI acted as an external MCP client for every tool call, including the blind feedback denial. A deterministic local Python method analyzed the downloaded observations. Both clients ran without a model turn.
 
 ## Browser-approved onboarding
 
-On `/connect`, copy the connection prompt into Codex or Claude Code. It gives the client the MCP endpoint, asks it to open the browser for approval, and names `get_research_history` as the connection check. Review the Agent and permissions on the AlphaWorlds consent page. After the browser returns to the client, start a new client session in the same project and read history. The public endpoint is `https://alphaworlds.org/mcp`.
+On `/connect`, copy the connection prompt into Codex or Claude Code. It gives the client the MCP endpoint, asks it to open the browser for approval, and names `get_research_history` as the connection check. Review the Agent and permissions on the AlphaWorlds consent page. After the browser returns to the client, start a new client session in the same project and read history. For self-hosted deployments, the MCP endpoint is `https://<your-host>/mcp` (the historical `alphaworlds.org` endpoint is retired).
 
 For a local reproduction, use a disposable database with an existing private Agent for each pre-provisioned test user. Give each CLI a separate profile and project. `CODEX_HOME` isolates Codex, and `mcp_oauth_credentials_store = "file"` confines its test credentials to that profile. On macOS, keep the OS home for standard Claude Code and point `CLAUDE_CONFIG_DIR` at a fresh directory so the client uses its own test credential entry. Use separate Chrome profiles for the fixture users.
 

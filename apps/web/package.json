@@ -2,6 +2,12 @@
   "name": "alphaworlds-web",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/JiangZhihao123/alphaworlds.git",
+    "directory": "apps/web"
+  },
   "engines": { "node": "22.x || 24.x" },
   "scripts": {
     "dev": "next dev",

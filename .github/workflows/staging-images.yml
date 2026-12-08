@@ -1,4 +1,5 @@
 name: Package staging images
+# Hosted staging is retired. Manual runs export images as a GitHub Actions artifact.
 on:
   workflow_dispatch:
 

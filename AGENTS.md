@@ -13,7 +13,7 @@ Read [docs/AlphaWorlds_V0.1_SPEC.md](docs/AlphaWorlds_V0.1_SPEC.md) in full befo
 - Do not execute untrusted submissions on the application host. Enforce isolation, resource limits and least privilege before exposing execution.
 - Never present mocks, hypothetical results or unverified scientific claims as completed functionality or evidence.
 - Write and run tests; preserve reproducibility, version identifiers and data provenance. Report actual test results and blockers.
-- Keep the repository private; never commit secrets, private datasets or user credentials.
+- This repository is public and MIT-licensed; never commit secrets, private datasets, or user credentials.
 - Keep the MVP free, English-first, research-focused and community-oriented. Do not add payment, trading, prize competitions or complex anti-cheating systems.
 - Release when the product meets its functional and safety acceptance criteria; positive scientific results and real-market transfer are not release prerequisites.
 
